@@ -1,0 +1,24 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# 前端
+frontend/node_modules/
+frontend/dist/
+
+# 构建产物
+build/
+dist/
+
+# IDE
+.idea/
+.vscode/
+
+# 临时文件
+tmp/
+
+# 运行时数据
+*.db
