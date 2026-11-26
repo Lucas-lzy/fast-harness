@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from fastapi import APIRouter, HTTPException
 
 from backend.agent.model_router import ModelRouter
@@ -13,9 +11,6 @@ from backend.app.services.skill_service import SkillService
 from backend.models.skill import Skill
 
 router = APIRouter(prefix="/api/skills", tags=["skills"])
-
-# 虚拟文件：skill 的指令（md）
-_INSTRUCTIONS_FILE = "instructions.md"
 
 
 @router.get("")
@@ -91,29 +86,29 @@ def delete_skill(skill_id: str) -> dict:
 
 @router.get("/{skill_id}/files")
 def list_files(skill_id: str) -> list[str]:
-    """列出 skill 的文件（相对路径，含虚拟的 instructions.md 与 scripts 目录文件）。"""
-    skill = SkillService().get(skill_id)
-    if skill is None:
+    """列出 skill 目录下所有文件（SKILL.md + scripts/references/assets）。"""
+    if SkillService().get(skill_id) is None:
         raise HTTPException(status_code=404, detail="skill 不存在")
-    files = [_INSTRUCTIONS_FILE]
-    if skill.scripts_dir and Path(skill.scripts_dir).exists():
-        base = Path(skill.scripts_dir)
-        files += [str(p.relative_to(base)) for p in base.rglob("*") if p.is_file()]
-    return files
+    return SkillService().list_files(skill_id)
 
 
 @router.get("/{skill_id}/file")
 def read_file(skill_id: str, path: str) -> dict:
-    """读取 skill 的一个文件（仅文本：md/代码/txt）。"""
-    skill = SkillService().get(skill_id)
-    if skill is None:
+    """读取 skill 目录下的一个文本文件。"""
+    if SkillService().get(skill_id) is None:
         raise HTTPException(status_code=404, detail="skill 不存在")
-    if path == _INSTRUCTIONS_FILE:
-        return {"content": skill.instructions}
-    file_path = Path(skill.scripts_dir) / path if skill.scripts_dir else None
-    if file_path is None or not file_path.exists() or not file_path.is_file():
-        raise HTTPException(status_code=404, detail="文件不存在")
     try:
-        return {"content": file_path.read_text(encoding="utf-8", errors="replace")}
+        return {"content": SkillService().read_file(skill_id, path)}
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="文件不存在")
     except Exception:  # noqa: BLE001
         raise HTTPException(status_code=400, detail="无法读取该文件（可能不是文本文件）")
+
+
+@router.post("/{skill_id}/file")
+def write_file(skill_id: str, payload: dict) -> dict:
+    """写入 skill 目录下的一个文件。payload: {path, content}"""
+    if SkillService().get(skill_id) is None:
+        raise HTTPException(status_code=404, detail="skill 不存在")
+    SkillService().write_file(skill_id, payload.get("path", ""), payload.get("content", ""))
+    return {"ok": True}

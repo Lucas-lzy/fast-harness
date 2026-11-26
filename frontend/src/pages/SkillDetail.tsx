@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { Button, Input, Tag, Tree, message } from 'antd'
-import { ArrowLeftOutlined, ThunderboltOutlined } from '@ant-design/icons'
+import { useEffect, useState } from 'react'
+import { Button, Input, Tree, message } from 'antd'
+import { ArrowLeftOutlined, BugOutlined, SaveOutlined } from '@ant-design/icons'
 import type { DataNode } from 'antd/es/tree'
 import { api } from '../api'
 import type { Skill } from '../api'
@@ -8,11 +8,7 @@ import type { Skill } from '../api'
 interface Props {
   skillId: string
   onBack: () => void
-}
-
-interface ChatMsg {
-  role: 'user' | 'assistant' | 'tool' | 'error'
-  content: string
+  onDebug: () => void
 }
 
 /** 文件路径列表 -> 树结构 */
@@ -40,30 +36,19 @@ function buildTree(files: string[]): DataNode[] {
   return clean(root)
 }
 
-/** skill 详情页：三块布局（顶部信息 / 左目录树 / 右文件内容 + 调试窗口） */
-export default function SkillDetail({ skillId, onBack }: Props) {
+/** skill 详情页：顶部信息 / 左目录树 / 中间可编辑文件内容 */
+export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
   const [skill, setSkill] = useState<Skill | null>(null)
   const [files, setFiles] = useState<string[]>([])
-  const [selectedFile, setSelectedFile] = useState('instructions.md')
+  const [selectedFile, setSelectedFile] = useState('SKILL.md')
   const [fileContent, setFileContent] = useState('')
-  const [generating, setGenerating] = useState(false)
-  // 调试聊天
-  const [chat, setChat] = useState<ChatMsg[]>([])
-  const [chatInput, setChatInput] = useState('')
-  const [busy, setBusy] = useState(false)
-  const wsRef = useRef<WebSocket | null>(null)
 
-  const loadSkill = async () => {
-    const s = await api.getSkill(skillId)
-    setSkill(s)
-  }
-
-  const loadFiles = async () => {
-    setFiles(await api.listSkillFiles(skillId))
+  const loadFiles = () => {
+    api.listSkillFiles(skillId).then(setFiles).catch((e) => message.error(String(e)))
   }
 
   useEffect(() => {
-    loadSkill()
+    api.getSkill(skillId).then(setSkill).catch((e) => message.error(String(e)))
     loadFiles()
   }, [skillId])
 
@@ -73,58 +58,11 @@ export default function SkillDetail({ skillId, onBack }: Props) {
     }
   }, [selectedFile, skillId])
 
-  useEffect(() => {
-    const ws = new WebSocket(`ws://${location.host}/ws/skill-debug`)
-    wsRef.current = ws
-    ws.onmessage = (ev) => {
-      const data = JSON.parse(ev.data)
-      if (data.type === 'token') {
-        appendChat('assistant', data.content)
-      } else if (data.type === 'tool_call') {
-        appendChat('tool', `调用工具：${data.name}`)
-      } else if (data.type === 'done') {
-        setBusy(false)
-      } else if (data.type === 'error') {
-        setBusy(false)
-        appendChat('error', data.message)
-      }
-    }
-    return () => ws.close()
-  }, [])
-
-  const appendChat = (role: ChatMsg['role'], content: string) => {
-    setChat((m) => {
-      const last = m[m.length - 1]
-      if (last && last.role === role) {
-        return [...m.slice(0, -1), { ...last, content: last.content + content }]
-      }
-      return [...m, { role, content }]
-    })
-  }
-
-  const generate = async () => {
-    if (!skill) return
-    setGenerating(true)
-    try {
-      const r = await api.generateSkill(skill.name, skill.description)
-      const updated = { ...skill, instructions: r.instructions }
-      await api.updateSkill(updated)
-      setSkill(updated)
-      if (selectedFile === 'instructions.md') setFileContent(r.instructions)
-      message.success('指令已生成')
-    } catch (e) {
-      message.error(String(e))
-    } finally {
-      setGenerating(false)
-    }
-  }
-
-  const sendDebug = () => {
-    if (!chatInput.trim()) return
-    setChat((m) => [...m, { role: 'user', content: chatInput }])
-    setBusy(true)
-    wsRef.current?.send(JSON.stringify({ type: 'skill_instruction', skill_id: skillId, instruction: chatInput }))
-    setChatInput('')
+  const saveFile = async () => {
+    if (!selectedFile) return
+    await api.writeSkillFile(skillId, selectedFile, fileContent)
+    message.success('已保存')
+    loadFiles()
   }
 
   return (
@@ -138,8 +76,8 @@ export default function SkillDetail({ skillId, onBack }: Props) {
           <b style={{ fontSize: 16 }}>{skill?.name}</b>
           <span style={{ marginLeft: 12, fontSize: 13, opacity: 0.65 }}>{skill?.description}</span>
         </div>
-        <Button type="primary" icon={<ThunderboltOutlined />} loading={generating} onClick={generate} style={{ marginLeft: 'auto' }}>
-          生成指令
+        <Button type="primary" icon={<BugOutlined />} onClick={onDebug} style={{ marginLeft: 'auto' }}>
+          调试
         </Button>
       </div>
 
@@ -150,32 +88,19 @@ export default function SkillDetail({ skillId, onBack }: Props) {
           <Tree treeData={buildTree(files)} selectedKeys={[selectedFile]} onSelect={(keys) => keys[0] && setSelectedFile(String(keys[0]))} />
         </div>
 
-        {/* 右：文件内容 + 调试 */}
+        {/* 中：可编辑文件内容 */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <div style={{ flex: 1, overflowY: 'auto', padding: 16 }}>
-            <div style={{ fontSize: 12, opacity: 0.5, marginBottom: 8 }}>{selectedFile}</div>
-            <pre style={{ fontFamily: 'monospace', fontSize: 13, whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: 0 }}>{fileContent || '（空）'}</pre>
+          <div style={{ padding: '8px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(128,128,128,0.08)' }}>
+            <span style={{ fontSize: 12, opacity: 0.55 }}>{selectedFile}</span>
+            <Button size="small" type="primary" icon={<SaveOutlined />} onClick={saveFile}>
+              保存
+            </Button>
           </div>
-
-          {/* 调试窗口 */}
-          <div style={{ height: 220, borderTop: '1px solid rgba(128,128,128,0.12)', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ flex: 1, overflowY: 'auto', padding: 12 }}>
-              {chat.map((m, i) => (
-                <div key={i} style={{ marginBottom: 8 }}>
-                  {m.role === 'user' && <b>你：</b>}
-                  {m.role === 'tool' && <Tag color="blue">工具</Tag>}
-                  {m.role === 'error' && <Tag color="red">错误</Tag>}
-                  <span style={{ whiteSpace: 'pre-wrap', color: m.role === 'tool' ? '#999' : undefined }}>{m.content}</span>
-                </div>
-              ))}
-            </div>
-            <div style={{ padding: 12, display: 'flex', gap: 8 }}>
-              <Input value={chatInput} onChange={(e) => setChatInput(e.target.value)} onPressEnter={sendDebug} placeholder="输入调试指令，让模型修改文件" disabled={busy} />
-              <Button type="primary" onClick={sendDebug} disabled={busy}>
-                调试
-              </Button>
-            </div>
-          </div>
+          <Input.TextArea
+            value={fileContent}
+            onChange={(e) => setFileContent(e.target.value)}
+            style={{ flex: 1, border: 'none', borderRadius: 0, fontFamily: 'monospace', fontSize: 13, resize: 'none' }}
+          />
         </div>
       </div>
     </div>

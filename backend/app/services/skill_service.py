@@ -1,4 +1,12 @@
-"""Skill 服务：CRUD、授权查询、包导入。"""
+"""Skill 服务：CRUD、授权查询、包导入、SKILL.md 文件读写。
+
+目录结构（每个 skill）：
+    ~/.fastharness/skills/<id>/
+    ├─ SKILL.md       # 必需：frontmatter(元数据) + 指令
+    ├─ scripts/       # 可选：可执行代码
+    ├─ references/    # 可选：文档资料
+    └─ assets/        # 可选：模板、资源
+"""
 
 from __future__ import annotations
 
@@ -11,6 +19,9 @@ from pathlib import Path
 from backend.infra.storage import Storage, default_data_dir
 from backend.models.skill import Skill
 
+# skill 的可选子目录
+_SUBDIRS = ("scripts", "references", "assets")
+
 
 def _now() -> str:
     """返回当前 UTC 时间的 ISO 字符串。"""
@@ -18,25 +29,43 @@ def _now() -> str:
 
 
 class SkillService:
-    """Skill 的业务逻辑：CRUD、授权查询、目录/zip 导入。"""
+    """Skill 的业务逻辑：SQLite 存结构化字段，SKILL.md 存指令+元数据。"""
 
     def __init__(self, storage: Storage | None = None, data_dir: Path | None = None) -> None:
         """初始化服务。
 
         参数:
             storage: 存储实例；缺省用默认 Storage。
-            data_dir: 数据目录（skill 文件所在）；缺省用 ``~/.fastharness``。
+            data_dir: 数据目录；缺省用 ``~/.fastharness``。
         """
         self.storage = storage or Storage()
         self.data_dir = data_dir or default_data_dir()
 
+    def _skill_dir(self, skill_id: str) -> Path:
+        """skill 根目录。"""
+        return self.data_dir / "skills" / skill_id
+
+    def _skill_md(self, skill: Skill) -> str:
+        """把 skill 组装成 SKILL.md 内容（frontmatter + 指令）。"""
+        return f"---\nname: {skill.name}\ndescription: {skill.description}\n---\n\n{skill.instructions}".strip() + "\n"
+
+    @staticmethod
+    def _parse_skill_md(content: str) -> str:
+        """从 SKILL.md 提取指令正文（frontmatter 之后的部分）。"""
+        text = content.strip()
+        if text.startswith("---"):
+            parts = text.split("---", 2)
+            if len(parts) >= 3:
+                return parts[2].strip()
+        return text
+
     def _row_to_skill(self, row) -> Skill:
-        """数据库行转 Skill。"""
+        """数据库行转 Skill（结构化字段，instructions 稍后从 SKILL.md 读）。"""
         return Skill(
             id=row["id"],
             name=row["name"],
             description=row["description"],
-            instructions=row["instructions"],
+            instructions="",
             params=json.loads(row["params"] or "{}"),
             author=row["author"],
             version=row["version"],
@@ -46,19 +75,23 @@ class SkillService:
         )
 
     def create(self, skill: Skill) -> Skill:
-        """创建 skill，返回带 id 的实体（id 为空时自动生成）。"""
-        if not skill.id:
-            skill.id = uuid.uuid4().hex
+        """创建 skill：建目录 + SKILL.md + 子目录 + 入库。"""
+        skill.id = uuid.uuid4().hex
+        d = self._skill_dir(skill.id)
+        for sub in _SUBDIRS:
+            (d / sub).mkdir(parents=True, exist_ok=True)
+        (d / "SKILL.md").write_text(self._skill_md(skill), encoding="utf-8")
+
         now = _now()
         with self.storage.connection() as conn:
             conn.execute(
                 "INSERT INTO skills (id, name, description, instructions, params, author, version, "
                 "scripts_dir, authorized_lead_agent_ids, enabled, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
-                    skill.id, skill.name, skill.description, skill.instructions,
+                    skill.id, skill.name, skill.description,
                     json.dumps(skill.params, ensure_ascii=False), skill.author, skill.version,
-                    skill.scripts_dir, json.dumps(skill.authorized_lead_agent_ids, ensure_ascii=False),
+                    str(d), json.dumps(skill.authorized_lead_agent_ids, ensure_ascii=False),
                     int(skill.enabled), now, now,
                 ),
             )
@@ -71,44 +104,53 @@ class SkillService:
         return [self._row_to_skill(r) for r in rows]
 
     def get(self, skill_id: str) -> Skill | None:
-        """按 id 取 skill。"""
+        """按 id 取 skill（含 SKILL.md 的指令）。"""
         with self.storage.connection() as conn:
             row = conn.execute("SELECT * FROM skills WHERE id = ?", (skill_id,)).fetchone()
-        return self._row_to_skill(row) if row else None
+        if row is None:
+            return None
+        skill = self._row_to_skill(row)
+        md_path = self._skill_dir(skill_id) / "SKILL.md"
+        if md_path.exists():
+            skill.instructions = self._parse_skill_md(md_path.read_text(encoding="utf-8"))
+        return skill
 
     def get_by_name(self, name: str) -> Skill | None:
         """按名称取 skill。"""
         with self.storage.connection() as conn:
             row = conn.execute("SELECT * FROM skills WHERE name = ?", (name,)).fetchone()
-        return self._row_to_skill(row) if row else None
+        if row is None:
+            return None
+        skill = self._row_to_skill(row)
+        md_path = self._skill_dir(skill.id) / "SKILL.md"
+        if md_path.exists():
+            skill.instructions = self._parse_skill_md(md_path.read_text(encoding="utf-8"))
+        return skill
 
     def update(self, skill_id: str, skill: Skill) -> Skill | None:
-        """更新 skill（元数据与指令）。"""
+        """更新 skill（结构化字段 + SKILL.md）。"""
         if self.get(skill_id) is None:
             return None
         with self.storage.connection() as conn:
             conn.execute(
-                "UPDATE skills SET name = ?, description = ?, instructions = ?, params = ?, "
-                "author = ?, version = ?, authorized_lead_agent_ids = ?, enabled = ?, updated_at = ? "
-                "WHERE id = ?",
+                "UPDATE skills SET name = ?, description = ?, params = ?, author = ?, version = ?, "
+                "authorized_lead_agent_ids = ?, enabled = ?, updated_at = ? WHERE id = ?",
                 (
-                    skill.name, skill.description, skill.instructions,
-                    json.dumps(skill.params, ensure_ascii=False), skill.author, skill.version,
-                    json.dumps(skill.authorized_lead_agent_ids, ensure_ascii=False),
+                    skill.name, skill.description, json.dumps(skill.params, ensure_ascii=False),
+                    skill.author, skill.version, json.dumps(skill.authorized_lead_agent_ids, ensure_ascii=False),
                     int(skill.enabled), _now(), skill_id,
                 ),
             )
+        (self._skill_dir(skill_id) / "SKILL.md").write_text(self._skill_md(skill), encoding="utf-8")
         return self.get(skill_id)
 
     def delete(self, skill_id: str) -> None:
-        """删除 skill（含脚本目录）。"""
-        skill = self.get(skill_id)
-        if skill is None:
+        """删除 skill（含目录）。"""
+        if self.get(skill_id) is None:
             return
         with self.storage.connection() as conn:
             conn.execute("DELETE FROM skills WHERE id = ?", (skill_id,))
-        if skill.scripts_dir and Path(skill.scripts_dir).exists():
-            shutil.rmtree(skill.scripts_dir, ignore_errors=True)
+        shutil.rmtree(self._skill_dir(skill_id), ignore_errors=True)
 
     def list_for_lead(self, lead_agent_id: str) -> list[Skill]:
         """返回对某 lead agent 授权的 skill（enabled 且授权含该 lead，或默认授权全部）。"""
@@ -121,7 +163,7 @@ class SkillService:
         return result
 
     def import_skill(self, package_dir: str) -> Skill:
-        """导入 skill 包（目录，含 skill.json + instructions.md + 可选 scripts/）。
+        """导入 skill 包（目录，含 skill.json + instructions.md + 可选 scripts/ 等）。
 
         参数:
             package_dir: 包目录路径。
@@ -136,20 +178,38 @@ class SkillService:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         instructions = (pkg / "instructions.md").read_text(encoding="utf-8") if (pkg / "instructions.md").exists() else ""
 
-        skill_id = uuid.uuid4().hex
-        scripts_dir = str(self.data_dir / "skills" / skill_id / "scripts")
-        src_scripts = pkg / "scripts"
-        if src_scripts.exists():
-            Path(scripts_dir).mkdir(parents=True, exist_ok=True)
-            shutil.copytree(src_scripts, scripts_dir, dirs_exist_ok=True)
-
-        return self.create(Skill(
-            id=skill_id,
+        skill = self.create(Skill(
             name=manifest.get("name", pkg.name),
             description=manifest.get("description", ""),
             instructions=instructions,
             params=manifest.get("params", {}),
             author=manifest.get("author", ""),
             version=manifest.get("version", ""),
-            scripts_dir=scripts_dir,
         ))
+        # 复制可选子目录
+        d = self._skill_dir(skill.id)
+        for sub in _SUBDIRS:
+            src = pkg / sub
+            if src.exists():
+                shutil.copytree(src, d / sub, dirs_exist_ok=True)
+        return skill
+
+    # ---- 文件操作（供详情页目录树/文件读取） ----
+
+    def list_files(self, skill_id: str) -> list[str]:
+        """列出 skill 目录下所有文件的相对路径（用 / 分隔，跨平台一致）。"""
+        d = self._skill_dir(skill_id)
+        if not d.exists():
+            return []
+        return sorted(str(p.relative_to(d)).replace("\\", "/") for p in d.rglob("*") if p.is_file())
+
+    def read_file(self, skill_id: str, path: str) -> str:
+        """读取 skill 目录下的一个文本文件。"""
+        file_path = self._skill_dir(skill_id) / path
+        return file_path.read_text(encoding="utf-8", errors="replace")
+
+    def write_file(self, skill_id: str, path: str, content: str) -> None:
+        """写入 skill 目录下的一个文件（含路径创建）。"""
+        file_path = self._skill_dir(skill_id) / path
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.write_text(content, encoding="utf-8")

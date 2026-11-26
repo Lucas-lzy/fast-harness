@@ -108,6 +108,7 @@ export const api = {
   importSkill: (packageDir: string) => request<Skill>('POST', '/api/skills/import', { package_dir: packageDir }),
   listSkillFiles: (id: string) => request<string[]>('GET', `/api/skills/${id}/files`),
   readSkillFile: (id: string, path: string) => request<{ content: string }>('GET', `/api/skills/${id}/file?path=${encodeURIComponent(path)}`),
+  writeSkillFile: (id: string, path: string, content: string) => request<{ ok: boolean }>('POST', `/api/skills/${id}/file`, { path, content }),
   // MCP server
   listMcpServers: () => request<MCPServer[]>('GET', '/api/mcp-servers'),
   createMcpServer: (s: MCPServer) => request<MCPServer>('POST', '/api/mcp-servers', s),

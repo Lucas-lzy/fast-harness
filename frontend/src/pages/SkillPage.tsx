@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react'
-import { Button, Card, Drawer, Empty, Input, Select, Space, message } from 'antd'
-import { DeleteOutlined, ImportOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons'
+import { Button, Card, Drawer, Empty, Input, Select, Space, Tag, message } from 'antd'
+import { DeleteOutlined, ImportOutlined, PlusOutlined, SendOutlined, ThunderboltOutlined } from '@ant-design/icons'
 import { api } from '../api'
 import type { LeadAgent, Skill } from '../api'
 import PageContainer from '../components/PageContainer'
 import TableActions from '../components/TableActions'
 import SkillCreate from './SkillCreate'
+import SkillDebug from './SkillDebug'
 import SkillDetail from './SkillDetail'
 
-/** 技能管理：卡片列表 + 新建/导入/发布，可进入创建页与详情页 */
+/** 技能管理：卡片列表 + 新建/导入/发布，可进入创建页/详情页/调试页 */
 export default function SkillPage() {
-  const [view, setView] = useState<'list' | 'create'>('list')
-  const [detailId, setDetailId] = useState('')
+  const [view, setView] = useState<'list' | 'create' | 'detail' | 'debug'>('list')
+  const [skillId, setSkillId] = useState('')
   const [skills, setSkills] = useState<Skill[]>([])
   const [agents, setAgents] = useState<LeadAgent[]>([])
   const [importOpen, setImportOpen] = useState(false)
@@ -58,11 +59,14 @@ export default function SkillPage() {
     load()
   }
 
-  if (detailId) {
-    return <SkillDetail skillId={detailId} onBack={() => { setDetailId(''); load() }} />
-  }
   if (view === 'create') {
     return <SkillCreate onBack={() => setView('list')} onSaved={() => { setView('list'); load() }} />
+  }
+  if (view === 'detail') {
+    return <SkillDetail skillId={skillId} onBack={() => { setView('list'); load() }} onDebug={() => setView('debug')} />
+  }
+  if (view === 'debug') {
+    return <SkillDebug skillId={skillId} onBack={() => setView('detail')} />
   }
 
   return (
@@ -92,9 +96,13 @@ export default function SkillPage() {
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
           {skills.map((s) => (
-            <Card key={s.id} size="small" style={{ borderRadius: 12, cursor: 'pointer' }} onClick={() => setDetailId(s.id)}>
-              <div style={{ fontWeight: 600 }}>{s.name}</div>
-              <div style={{ fontSize: 13, opacity: 0.65, marginTop: 6, minHeight: 40 }}>{s.description || '（无描述）'}</div>
+            <Card key={s.id} size="small" style={{ borderRadius: 12, cursor: 'pointer' }} onClick={() => { setSkillId(s.id); setView('detail') }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <ThunderboltOutlined style={{ color: '#a78bfa', fontSize: 18 }} />
+                <Tag color="purple" style={{ margin: 0 }}>Skill</Tag>
+                <b>{s.name}</b>
+              </div>
+              <div style={{ fontSize: 13, opacity: 0.65, marginTop: 8, minHeight: 40 }}>{s.description || '（无描述）'}</div>
               <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
                 <TableActions
                   actions={[

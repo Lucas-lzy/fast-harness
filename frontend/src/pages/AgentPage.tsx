@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, Card, Drawer, Empty, Input, Select, Tabs, message } from 'antd'
+import { Button, Card, Drawer, Empty, Input, Select, Tabs, Tag, message } from 'antd'
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { api } from '../api'
 import type { LeadAgent, Skill, MCPServer } from '../api'
@@ -75,6 +75,7 @@ export default function AgentPage() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
         {agents.map((a) => (
           <Card key={a.id} size="small" style={{ borderRadius: 12 }}>
+            <Tag color="green" style={{ marginBottom: 4 }}>智能体</Tag>
             <div style={{ fontWeight: 600 }}>{a.name}</div>
             <div style={{ fontSize: 13, opacity: 0.65, marginTop: 6, minHeight: 40 }}>{a.description || '（无描述）'}</div>
             <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>

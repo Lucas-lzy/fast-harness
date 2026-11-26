@@ -149,6 +149,7 @@ export default function ToolPage() {
             <Card key={s.id} size="small" style={{ borderRadius: 12, cursor: 'pointer' }} onClick={() => loadTools(s)}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
+                  <Tag color="blue" style={{ marginBottom: 4 }}>MCP</Tag>
                   <div style={{ fontWeight: 600 }}>{s.name}</div>
                   <div style={{ fontSize: 12, opacity: 0.55, marginTop: 2 }}>{s.transport}</div>
                 </div>
