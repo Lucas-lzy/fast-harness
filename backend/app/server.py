@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.app.routes import lead_agents, mcp_servers, model_groups, sessions, settings, skills
 from backend.app.ws import router as ws_router
+from backend.app.ws_skill import router as ws_skill_router
 
 # 应用版本号，用于健康探针展示
 APP_VERSION = "0.1.0"
@@ -36,6 +37,7 @@ app.include_router(skills.router)
 app.include_router(mcp_servers.router)
 app.include_router(settings.router)
 app.include_router(ws_router)
+app.include_router(ws_skill_router)
 
 
 # ---- 托管前端 build 产物（须在 /api 路由之后挂载，避免覆盖） ----

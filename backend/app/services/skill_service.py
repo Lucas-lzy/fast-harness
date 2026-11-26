@@ -82,6 +82,24 @@ class SkillService:
             row = conn.execute("SELECT * FROM skills WHERE name = ?", (name,)).fetchone()
         return self._row_to_skill(row) if row else None
 
+    def update(self, skill_id: str, skill: Skill) -> Skill | None:
+        """更新 skill（元数据与指令）。"""
+        if self.get(skill_id) is None:
+            return None
+        with self.storage.connection() as conn:
+            conn.execute(
+                "UPDATE skills SET name = ?, description = ?, instructions = ?, params = ?, "
+                "author = ?, version = ?, authorized_lead_agent_ids = ?, enabled = ?, updated_at = ? "
+                "WHERE id = ?",
+                (
+                    skill.name, skill.description, skill.instructions,
+                    json.dumps(skill.params, ensure_ascii=False), skill.author, skill.version,
+                    json.dumps(skill.authorized_lead_agent_ids, ensure_ascii=False),
+                    int(skill.enabled), _now(), skill_id,
+                ),
+            )
+        return self.get(skill_id)
+
     def delete(self, skill_id: str) -> None:
         """删除 skill（含脚本目录）。"""
         skill = self.get(skill_id)
