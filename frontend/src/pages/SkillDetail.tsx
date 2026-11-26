@@ -175,11 +175,16 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
           </div>
 
           {/* 下方 LLM 交互调优 */}
-          <div style={{ height: 200, borderTop: '1px solid rgba(128,128,128,0.12)', display: 'flex', flexDirection: 'column' }}>
+          <div style={{ flex: 1, borderTop: '1px solid rgba(128,128,128,0.12)', display: 'flex', flexDirection: 'column' }}>
             <div style={{ flex: 1, overflowY: 'auto', padding: 10 }}>
               {chat.map((m, i) => (
                 <div key={i} style={{ marginBottom: 6, fontSize: 13 }}>
-                  {m.role === 'user' && <b>你：</b>}
+                  {m.role === 'user' && (
+                    <div style={{ fontWeight: 500 }}>
+                      <span style={{ color: '#6366f1' }}>你：</span>
+                      {m.content}
+                    </div>
+                  )}
                   {m.role === 'tool' && <span style={{ color: '#8c8c8c' }}>🛠 {m.content}</span>}
                   {m.role === 'error' && <span style={{ color: '#ff4d4f' }}>错误：{m.content}</span>}
                   {m.role === 'assistant' && <span style={{ whiteSpace: 'pre-wrap' }}>{m.content}</span>}

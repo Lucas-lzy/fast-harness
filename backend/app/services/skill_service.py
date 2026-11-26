@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import uuid
 from datetime import datetime, timezone
@@ -28,6 +29,16 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# 非法 Windows 文件名字符
+_ILLEGAL_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def _sanitize_name(name: str) -> str:
+    """把名称转成安全的目录名。"""
+    s = _ILLEGAL_CHARS.sub('_', name).strip().rstrip('.')
+    return s or 'skill'
+
+
 class SkillService:
     """Skill 的业务逻辑：SQLite 存结构化字段，SKILL.md 存指令+元数据。"""
 
@@ -42,7 +53,11 @@ class SkillService:
         self.data_dir = data_dir or default_data_dir()
 
     def _skill_dir(self, skill_id: str) -> Path:
-        """skill 根目录。"""
+        """skill 根目录（创建时按名称命名，存于 scripts_dir）。"""
+        with self.storage.connection() as conn:
+            row = conn.execute("SELECT scripts_dir FROM skills WHERE id = ?", (skill_id,)).fetchone()
+        if row and row["scripts_dir"]:
+            return Path(row["scripts_dir"])
         return self.data_dir / "skills" / skill_id
 
     def _skill_md(self, skill: Skill) -> str:
@@ -77,7 +92,11 @@ class SkillService:
     def create(self, skill: Skill) -> Skill:
         """创建 skill：建目录 + SKILL.md + 子目录 + 入库。"""
         skill.id = uuid.uuid4().hex
-        d = self._skill_dir(skill.id)
+        base = self.data_dir / "skills"
+        folder = _sanitize_name(skill.name)
+        d = base / folder
+        if d.exists():
+            d = base / f"{folder}-{skill.id[:8]}"
         for sub in _SUBDIRS:
             (d / sub).mkdir(parents=True, exist_ok=True)
         (d / "SKILL.md").write_text(self._skill_md(skill), encoding="utf-8")

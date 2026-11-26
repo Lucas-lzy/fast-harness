@@ -102,10 +102,14 @@ class DynamicVenvManager:
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     f.write(code)
+                # 强制子进程输出 UTF-8，并以 UTF-8 + 容错解码，避免 GBK 解码错误
+                env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
                 proc = subprocess.run(
                     [str(python), script_path],
                     capture_output=True,
-                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env=env,
                     timeout=None,  # 需求：不设置超时
                 )
                 if proc.returncode == 0:
