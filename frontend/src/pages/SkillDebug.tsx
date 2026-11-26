@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Input, Modal, Tag, message } from 'antd'
 import { ArrowLeftOutlined, SendOutlined } from '@ant-design/icons'
+import ReactMarkdown from 'react-markdown'
 import { api } from '../api'
 import type { Skill } from '../api'
+import { describeTool } from '../utils'
 
 interface Props {
   skillId: string
@@ -10,7 +12,7 @@ interface Props {
 }
 
 interface ChatMsg {
-  role: 'user' | 'assistant' | 'tool' | 'error'
+  role: 'user' | 'assistant' | 'error'
   content: string
 }
 
@@ -34,6 +36,8 @@ export default function SkillDebug({ skillId, onBack }: Props) {
   const [chat, setChat] = useState<ChatMsg[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
+  // 单个「当前工具」轮播指示（每次 tool_call 覆盖）
+  const [currentTool, setCurrentTool] = useState('')
   const [confirmReq, setConfirmReq] = useState<ConfirmReq | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
 
@@ -49,13 +53,15 @@ export default function SkillDebug({ skillId, onBack }: Props) {
       if (data.type === 'token') {
         append('assistant', data.content)
       } else if (data.type === 'tool_call') {
-        append('tool', data.name)
+        setCurrentTool(describeTool(data.name, data.args || {}))
       } else if (data.type === 'confirm_request') {
         setConfirmReq(data)
       } else if (data.type === 'done') {
         setBusy(false)
+        setCurrentTool('')
       } else if (data.type === 'error') {
         setBusy(false)
+        setCurrentTool('')
         append('error', data.message)
       }
     }
@@ -95,7 +101,7 @@ export default function SkillDebug({ skillId, onBack }: Props) {
         <Tag color="blue">skill 调试</Tag>
       </div>
 
-      <div className="chat-scroll" style={{ flex: 1, overflowY: 'auto', padding: 20 }}>
+      <div className="chat-scroll" style={{ flex: 1, overflowY: 'auto', padding: 20, minHeight: 0 }}>
         <div style={{ maxWidth: 820, margin: '0 auto' }}>
           {chat.length === 0 && (
             <div style={{ textAlign: 'center', opacity: 0.5, marginTop: 80 }}>
@@ -112,11 +118,8 @@ export default function SkillDebug({ skillId, onBack }: Props) {
                 </div>
               )}
               {m.role === 'assistant' && (
-                <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{m.content}</div>
-              )}
-              {m.role === 'tool' && (
-                <div style={{ color: '#8c8c8c', fontSize: 13 }}>
-                  🛠 调用工具：<Tag color="blue">{m.content}</Tag>
+                <div style={{ lineHeight: 1.6 }}>
+                  <ReactMarkdown>{m.content}</ReactMarkdown>
                 </div>
               )}
               {m.role === 'error' && (
@@ -131,6 +134,7 @@ export default function SkillDebug({ skillId, onBack }: Props) {
         <div style={{ maxWidth: 820, margin: '0 auto', display: 'flex', gap: 8 }}>
           <Input value={input} onChange={(e) => setInput(e.target.value)} onPressEnter={send} placeholder="输入调试指令" disabled={busy} style={{ borderRadius: 12 }} />
           <Button type="primary" icon={<SendOutlined />} onClick={send} disabled={busy} style={{ borderRadius: 12, height: 40, width: 48 }} />
+          {currentTool && <Tag color="blue" style={{ alignSelf: 'center' }}>正在：{currentTool}</Tag>}
         </div>
       </div>
 

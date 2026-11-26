@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { Button, Input, Modal, Tree, message } from 'antd'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Button, Input, Modal, Tag, Tree, message, theme } from 'antd'
 import { ArrowLeftOutlined, BugOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons'
 import type { DataNode } from 'antd/es/tree'
+import ReactMarkdown from 'react-markdown'
 import { api } from '../api'
 import type { Skill } from '../api'
+import { describeTool, isSupportedFile, SUPPORTED_EXTS } from '../utils'
 
 interface Props {
   skillId: string
@@ -12,7 +14,7 @@ interface Props {
 }
 
 interface ChatMsg {
-  role: 'user' | 'assistant' | 'tool' | 'error'
+  role: 'user' | 'assistant' | 'error'
   content: string
 }
 
@@ -23,6 +25,11 @@ interface ConfirmReq {
   options: string[]
 }
 
+interface FileEntry {
+  path: string
+  is_dir: boolean
+}
+
 const OPTION_LABELS: Record<string, string> = {
   allow_once: '仅本次允许',
   allow_session: '本次会话不再询问',
@@ -30,57 +37,82 @@ const OPTION_LABELS: Record<string, string> = {
   deny: '拒绝',
 }
 
-function buildTree(files: string[]): DataNode[] {
+/** 文件+目录列表 -> 树结构 */
+function buildTree(entries: FileEntry[]): DataNode[] {
   const root: DataNode[] = []
   const map = new Map<string, DataNode>()
-  for (const f of files) {
-    const parts = f.split('/')
+  for (const e of entries) {
+    const parts = e.path.split('/')
     let parent = root
     let prefix = ''
-    for (const part of parts) {
-      prefix = prefix ? `${prefix}/${part}` : part
+    for (let i = 0; i < parts.length; i++) {
+      prefix = prefix ? `${prefix}/${parts[i]}` : parts[i]
+      const isLeaf = i === parts.length - 1 && !e.is_dir
       if (!map.has(prefix)) {
-        const node: DataNode = { key: prefix, title: part }
+        const node: DataNode = { key: prefix, title: parts[i], isLeaf }
         map.set(prefix, node)
         parent.push(node)
       }
       const node = map.get(prefix)!
+      if (isLeaf) node.isLeaf = true
       if (!node.children) node.children = []
       parent = node.children
     }
   }
   const clean = (nodes: DataNode[]): DataNode[] =>
-    nodes.map((n) => (n.children && n.children.length ? { ...n, children: clean(n.children) } : { ...n, children: undefined }))
+    nodes.map((n) => {
+      const hasChildren = n.children && n.children.length > 0
+      return hasChildren ? { ...n, isLeaf: false, children: clean(n.children!) } : { key: n.key, title: n.title, isLeaf: true }
+    })
   return clean(root)
 }
 
-/** skill 详情页：顶部信息 / 左目录树 / 中可编辑文件 / 下方 LLM 交互调优 */
+/** skill 详情页：顶部信息 / 左目录树(含空目录) / 中可编辑文件 / 下方 LLM 交互调优 */
 export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
+  const { token } = theme.useToken()
   const [skill, setSkill] = useState<Skill | null>(null)
-  const [files, setFiles] = useState<string[]>([])
-  const [selectedFile, setSelectedFile] = useState('SKILL.md')
+  const [entries, setEntries] = useState<FileEntry[]>([])
+  const [selectedPath, setSelectedPath] = useState('SKILL.md')
+  const [selectedIsDir, setSelectedIsDir] = useState(false)
   const [fileContent, setFileContent] = useState('')
+  const [unsupported, setUnsupported] = useState(false)
   // 下方 LLM 交互
   const [chat, setChat] = useState<ChatMsg[]>([])
   const [chatInput, setChatInput] = useState('')
   const [busy, setBusy] = useState(false)
+  const [currentTool, setCurrentTool] = useState('')
   const [confirmReq, setConfirmReq] = useState<ConfirmReq | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
 
-  const loadFiles = () => {
-    api.listSkillFiles(skillId).then(setFiles).catch((e) => message.error(String(e)))
+  const entryMap = useMemo(() => new Map(entries.map((e) => [e.path, e.is_dir])), [entries])
+  const treeData = useMemo(() => buildTree(entries), [entries])
+
+  const loadEntries = () => {
+    api.listSkillFiles(skillId).then(setEntries).catch((e) => message.error(String(e)))
   }
 
   useEffect(() => {
     api.getSkill(skillId).then(setSkill).catch((e) => message.error(String(e)))
-    loadFiles()
+    loadEntries()
   }, [skillId])
 
-  useEffect(() => {
-    if (selectedFile) {
-      api.readSkillFile(skillId, selectedFile).then((r) => setFileContent(r.content)).catch((e) => message.error(String(e)))
+  // 选择文件/目录
+  const select = (path: string) => {
+    setSelectedPath(path)
+    const isDir = entryMap.get(path) ?? false
+    setSelectedIsDir(isDir)
+    setUnsupported(false)
+    if (isDir) {
+      setFileContent('')
+      return
     }
-  }, [selectedFile, skillId])
+    if (!isSupportedFile(path)) {
+      setUnsupported(true)
+      setFileContent('')
+      return
+    }
+    api.readSkillFile(skillId, path).then((r) => setFileContent(r.content)).catch((e) => message.error(String(e)))
+  }
 
   useEffect(() => {
     const ws = new WebSocket(`ws://${location.host}/ws/skill-debug`)
@@ -90,14 +122,16 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
       if (data.type === 'token') {
         append('assistant', data.content)
       } else if (data.type === 'tool_call') {
-        append('tool', data.name)
+        setCurrentTool(describeTool(data.name, data.args || {}))
       } else if (data.type === 'confirm_request') {
         setConfirmReq(data)
       } else if (data.type === 'done') {
         setBusy(false)
-        loadFiles() // 模型可能改了文件，刷新目录树
+        setCurrentTool('')
+        loadEntries() // 模型可能改了文件，刷新目录树
       } else if (data.type === 'error') {
         setBusy(false)
+        setCurrentTool('')
         append('error', data.message)
       }
     }
@@ -115,10 +149,10 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
   }
 
   const saveFile = async () => {
-    if (!selectedFile) return
-    await api.writeSkillFile(skillId, selectedFile, fileContent)
+    if (!selectedPath || selectedIsDir || unsupported) return
+    await api.writeSkillFile(skillId, selectedPath, fileContent)
     message.success('已保存')
-    loadFiles()
+    loadEntries()
   }
 
   const send = () => {
@@ -154,46 +188,75 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
       <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
         {/* 左：目录树 */}
         <div style={{ width: 240, flexShrink: 0, borderRight: '1px solid rgba(128,128,128,0.12)', overflowY: 'auto', padding: 12 }}>
-          <Tree treeData={buildTree(files)} selectedKeys={[selectedFile]} onSelect={(keys) => keys[0] && setSelectedFile(String(keys[0]))} />
+          <Tree treeData={treeData} selectedKeys={[selectedPath]} onSelect={(keys) => keys[0] && select(String(keys[0]))} />
         </div>
 
         {/* 右：文件内容 + 下方 LLM 交互 */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          {/* 文件内容（可编辑） */}
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
+          {/* 文件内容 */}
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
             <div style={{ padding: '8px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(128,128,128,0.08)' }}>
-              <span style={{ fontSize: 12, opacity: 0.55 }}>{selectedFile}</span>
-              <Button size="small" type="primary" icon={<SaveOutlined />} onClick={saveFile}>
-                保存
-              </Button>
+              <span style={{ fontSize: 12, opacity: 0.55 }}>{selectedPath}</span>
+              {!selectedIsDir && !unsupported && (
+                <Button size="small" type="primary" icon={<SaveOutlined />} onClick={saveFile}>
+                  保存
+                </Button>
+              )}
             </div>
-            <Input.TextArea
-              value={fileContent}
-              onChange={(e) => setFileContent(e.target.value)}
-              style={{ flex: 1, border: 'none', borderRadius: 0, fontFamily: 'monospace', fontSize: 13, resize: 'none' }}
-            />
+            {selectedIsDir ? (
+              <div style={{ padding: 40, textAlign: 'center', opacity: 0.45 }}>目录</div>
+            ) : unsupported ? (
+              <div style={{ padding: 40, textAlign: 'center' }}>
+                <div style={{ opacity: 0.6, marginBottom: 8 }}>不支持该类型文件</div>
+                <div style={{ fontSize: 12, opacity: 0.45 }}>支持类型：{SUPPORTED_EXTS.join('、')}</div>
+              </div>
+            ) : (
+              <textarea
+                value={fileContent}
+                onChange={(e) => setFileContent(e.target.value)}
+                spellCheck={false}
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  border: 'none',
+                  outline: 'none',
+                  resize: 'none',
+                  fontFamily: 'Consolas, "Courier New", monospace',
+                  fontSize: 13,
+                  lineHeight: 1.6,
+                  padding: 12,
+                  background: token.colorBgContainer,
+                  color: token.colorText,
+                }}
+              />
+            )}
           </div>
 
           {/* 下方 LLM 交互调优 */}
-          <div style={{ flex: 1, borderTop: '1px solid rgba(128,128,128,0.12)', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ flex: 1, overflowY: 'auto', padding: 10 }}>
+          <div style={{ flex: 1, borderTop: '1px solid rgba(128,128,128,0.12)', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            <div style={{ flex: 1, overflowY: 'auto', padding: 12, minHeight: 0 }}>
               {chat.map((m, i) => (
-                <div key={i} style={{ marginBottom: 6, fontSize: 13 }}>
+                <div key={i} style={{ marginBottom: 10 }}>
                   {m.role === 'user' && (
-                    <div style={{ fontWeight: 500 }}>
-                      <span style={{ color: '#6366f1' }}>你：</span>
-                      {m.content}
+                    <div style={{ textAlign: 'right', marginBottom: 6 }}>
+                      <span style={{ display: 'inline-block', padding: '6px 12px', borderRadius: 10, background: '#6366f1', color: '#fff', whiteSpace: 'pre-wrap', maxWidth: '80%', textAlign: 'left' }}>
+                        {m.content}
+                      </span>
                     </div>
                   )}
-                  {m.role === 'tool' && <span style={{ color: '#8c8c8c' }}>🛠 {m.content}</span>}
-                  {m.role === 'error' && <span style={{ color: '#ff4d4f' }}>错误：{m.content}</span>}
-                  {m.role === 'assistant' && <span style={{ whiteSpace: 'pre-wrap' }}>{m.content}</span>}
+                  {m.role === 'assistant' && (
+                    <div style={{ lineHeight: 1.7 }}>
+                      <ReactMarkdown>{m.content}</ReactMarkdown>
+                    </div>
+                  )}
+                  {m.role === 'error' && <div style={{ color: '#ff4d4f', whiteSpace: 'pre-wrap' }}>错误：{m.content}</div>}
                 </div>
               ))}
             </div>
             <div style={{ padding: 10, display: 'flex', gap: 8 }}>
               <Input value={chatInput} onChange={(e) => setChatInput(e.target.value)} onPressEnter={send} placeholder="和 LLM 交互调优 skill 文件" disabled={busy} />
               <Button type="primary" icon={<SendOutlined />} onClick={send} disabled={busy} />
+              {currentTool && <Tag color="blue" style={{ alignSelf: 'center' }}>正在：{currentTool}</Tag>}
             </div>
           </div>
         </div>

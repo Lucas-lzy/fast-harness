@@ -106,7 +106,7 @@ export const api = {
     request<{ ok: boolean }>('POST', `/api/skills/${id}/publish`, { authorized_lead_agent_ids: authorizedLeadAgentIds }),
   generateSkill: (name: string, description: string) => request<{ instructions: string }>('POST', '/api/skills/generate', { name, description }),
   importSkill: (packageDir: string) => request<Skill>('POST', '/api/skills/import', { package_dir: packageDir }),
-  listSkillFiles: (id: string) => request<string[]>('GET', `/api/skills/${id}/files`),
+  listSkillFiles: (id: string) => request<{ path: string; is_dir: boolean }[]>('GET', `/api/skills/${id}/files`),
   readSkillFile: (id: string, path: string) => request<{ content: string }>('GET', `/api/skills/${id}/file?path=${encodeURIComponent(path)}`),
   writeSkillFile: (id: string, path: string, content: string) => request<{ ok: boolean }>('POST', `/api/skills/${id}/file`, { path, content }),
   // MCP server

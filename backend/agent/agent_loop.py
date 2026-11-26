@@ -15,8 +15,8 @@ from backend.agent.tool_executor import ToolExecutor
 
 # token 回调
 TokenCallback = Callable[[str], Awaitable[None]]
-# 工具调用回调（用于通知前端）
-ToolCallCallback = Callable[[str], Awaitable[None]]
+# 工具调用回调（用于通知前端）：(工具名, 参数)
+ToolCallCallback = Callable[[str, dict], Awaitable[None]]
 
 
 class AgentLoop:
@@ -84,9 +84,10 @@ class AgentLoop:
 
         async def run_one(tc: dict) -> str:
             name = tc["function"]["name"]
+            args = self._parse_args(tc)
             if on_tool_call:
-                await on_tool_call(name)
-            return await self._executor.execute(name, self._parse_args(tc))
+                await on_tool_call(name, args)
+            return await self._executor.execute(name, args)
 
         # delegate 并行执行
         if delegate_indices:

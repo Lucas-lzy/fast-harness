@@ -138,8 +138,8 @@ async def ws_chat(websocket: WebSocket) -> None:
                 reply_parts.append(token)
                 await websocket.send_json({"type": "token", "content": token})
 
-            async def on_tool_call(name: str) -> None:
-                await websocket.send_json({"type": "tool_call", "name": name})
+            async def on_tool_call(name: str, args: dict) -> None:
+                await websocket.send_json({"type": "tool_call", "name": name, "args": args})
 
             try:
                 await loop.run(lead_system, conversation, on_token, on_tool_call)

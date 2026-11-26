@@ -215,12 +215,21 @@ class SkillService:
 
     # ---- 文件操作（供详情页目录树/文件读取） ----
 
-    def list_files(self, skill_id: str) -> list[str]:
-        """列出 skill 目录下所有文件的相对路径（用 / 分隔，跨平台一致）。"""
+    def list_files(self, skill_id: str) -> list[dict]:
+        """列出 skill 目录下所有文件与目录（含空目录）。
+
+        返回 [{path, is_dir}]，path 用 / 分隔。
+        """
         d = self._skill_dir(skill_id)
         if not d.exists():
             return []
-        return sorted(str(p.relative_to(d)).replace("\\", "/") for p in d.rglob("*") if p.is_file())
+        entries = []
+        for p in d.rglob("*"):
+            rel = str(p.relative_to(d)).replace("\\", "/")
+            entries.append({"path": rel, "is_dir": p.is_dir()})
+        # 目录在前，同类型按路径排序
+        entries.sort(key=lambda e: (not e["is_dir"], e["path"]))
+        return entries
 
     def read_file(self, skill_id: str, path: str) -> str:
         """读取 skill 目录下的一个文本文件。"""

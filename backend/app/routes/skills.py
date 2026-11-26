@@ -85,8 +85,8 @@ def delete_skill(skill_id: str) -> dict:
 
 
 @router.get("/{skill_id}/files")
-def list_files(skill_id: str) -> list[str]:
-    """列出 skill 目录下所有文件（SKILL.md + scripts/references/assets）。"""
+def list_files(skill_id: str) -> list[dict]:
+    """列出 skill 目录下所有文件与目录（含空目录）。返回 [{path, is_dir}]。"""
     if SkillService().get(skill_id) is None:
         raise HTTPException(status_code=404, detail="skill 不存在")
     return SkillService().list_files(skill_id)
