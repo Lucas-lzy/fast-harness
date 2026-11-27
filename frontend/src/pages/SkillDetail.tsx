@@ -9,7 +9,6 @@ import {
   FileTextOutlined,
   FolderOpenOutlined,
   FolderOutlined,
-  SaveOutlined,
   SendOutlined,
 } from '@ant-design/icons'
 import type { DataNode } from 'antd/es/tree'
@@ -97,6 +96,9 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
   // 目录区宽度（可拖拽拉伸）
   const [treeWidth, setTreeWidth] = useState(240)
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null)
+  // 保存状态（自动保存）
+  const [saveState, setSaveState] = useState<'clean' | 'dirty' | 'saving'>('clean')
+  const saveTimerRef = useRef<number | null>(null)
 
   const entryMap = useMemo(() => new Map(entries.map((e) => [e.path, e.is_dir])), [entries])
   const treeData = useMemo(() => buildTree(entries), [entries])
@@ -144,6 +146,7 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
     setSelectedIsDir(isDir)
     setUnsupported(false)
     dirtyRef.current = false
+    setSaveState('clean')
     viewRef.current = { path, isDir, unsupported: false }
     if (isDir) {
       setFileContent('')
@@ -170,9 +173,36 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
     loadEntries()
     const { path, isDir, unsupported } = viewRef.current
     if (!isDir && !unsupported && !dirtyRef.current && path) {
-      api.readSkillFile(skillId, path).then((r) => setFileContent(r.content)).catch(() => {})
+      api.readSkillFile(skillId, path).then((r) => {
+        setFileContent(r.content)
+        setSaveState('clean')
+      }).catch(() => {})
     }
   }
+
+  // 自动保存（防抖）
+  const doSave = async () => {
+    if (!selectedPath || selectedIsDir || unsupported) return
+    setSaveState('saving')
+    await api.writeSkillFile(skillId, selectedPath, fileContent)
+    dirtyRef.current = false
+    setSaveState('clean')
+    loadEntries()
+  }
+
+  const scheduleSave = () => {
+    dirtyRef.current = true
+    setSaveState('dirty')
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null
+      doSave()
+    }, 600)
+  }
+
+  useEffect(() => () => {
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current)
+  }, [])
 
   useEffect(() => {
     const ws = new WebSocket(`ws://${location.host}/ws/skill-debug`)
@@ -190,14 +220,6 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
     }
     return () => ws.close()
   }, [skillId])
-
-  const saveFile = async () => {
-    if (!selectedPath || selectedIsDir || unsupported) return
-    await api.writeSkillFile(skillId, selectedPath, fileContent)
-    dirtyRef.current = false
-    message.success('已保存')
-    loadEntries()
-  }
 
   const respond = (choice: string) => {
     if (confirmReq) wsRef.current?.send(JSON.stringify({ type: 'confirm_response', id: confirmReq.id, choice }))
@@ -261,9 +283,9 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
             <div style={{ padding: '8px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(128,128,128,0.08)' }}>
               <span style={{ fontSize: 12, opacity: 0.55 }}>{selectedPath}</span>
               {!selectedIsDir && !unsupported && (
-                <Button size="small" type="primary" icon={<SaveOutlined />} onClick={saveFile}>
-                  保存
-                </Button>
+                <span style={{ fontSize: 12, color: saveState === 'clean' ? token.colorSuccess : token.colorTextTertiary }}>
+                  {saveState === 'clean' ? '已保存' : saveState === 'saving' ? '保存中…' : '未保存'}
+                </span>
               )}
             </div>
             {selectedIsDir ? (
@@ -278,15 +300,17 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
                 value={fileContent}
                 onChange={(e) => {
                   setFileContent(e.target.value)
-                  dirtyRef.current = true
+                  scheduleSave()
                 }}
                 spellCheck={false}
                 style={{
                   flex: 1,
                   minHeight: 0,
-                  border: 'none',
+                  margin: 12,
+                  border: `1px solid ${token.colorBorderSecondary}`,
                   outline: 'none',
                   resize: 'none',
+                  borderRadius: 10,
                   fontFamily: 'Consolas, "Courier New", monospace',
                   fontSize: 13,
                   lineHeight: 1.6,
