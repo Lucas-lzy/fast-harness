@@ -1,4 +1,4 @@
-import { useReducer, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { theme } from 'antd'
 import {
   BulbOutlined,
@@ -107,7 +107,7 @@ function ThoughtBlock({ thought, live }: { thought: string; live: boolean }) {
 }
 
 /** 工具活动：紧凑一行 chip，默认折叠，运行中自动展开 */
-function ToolChip({ action, depth }: { action: TimelineAction; depth: number }) {
+function ToolChip({ action }: { action: TimelineAction }) {
   const { token } = theme.useToken()
   const [open, setOpen] = useState(false)
   const running = action.status === 'running'
@@ -117,7 +117,6 @@ function ToolChip({ action, depth }: { action: TimelineAction; depth: number }) 
 
   return (
     <div style={{ margin: '3px 0' }}>
-      {/* 一行 chip */}
       <div
         onClick={() => setOpen((v) => !v)}
         style={{
@@ -152,29 +151,23 @@ function ToolChip({ action, depth }: { action: TimelineAction; depth: number }) 
         {expanded ? <UpOutlined style={{ fontSize: 10, color: token.colorTextTertiary }} /> : <DownOutlined style={{ fontSize: 10, color: token.colorTextTertiary }} />}
       </div>
 
-      {/* 展开详情 */}
       {expanded && (
         <div style={{ marginTop: 4, paddingLeft: 12, borderLeft: `2px solid ${token.colorBorderSecondary}`, fontSize: 12.5 }}>
-          {/* 参数 */}
           {Object.keys(action.args).length > 0 && (
             <div style={{ color: token.colorTextTertiary, fontFamily: 'Consolas, "Courier New", monospace', fontSize: 12, marginBottom: 4 }}>
               {JSON.stringify(action.args, null, 2)}
             </div>
           )}
-          {/* 观察结果 */}
           {action.summary && (
             <div style={{ color: action.is_error ? COLOR.error : token.colorTextSecondary, whiteSpace: 'pre-wrap' }}>
               <EyeOutlined style={{ marginRight: 4 }} />
               {action.summary}
             </div>
           )}
-          {action.raw && action.raw.length > action.summary.length && (
-            <RawBlock raw={action.raw} />
-          )}
-          {/* 嵌套 sub agent 时间线 */}
+          {action.raw && action.raw.length > action.summary.length && <RawBlock raw={action.raw} />}
           {action.children.length > 0 && (
             <div style={{ marginTop: 6 }}>
-              <Stream rounds={action.children} done={false} depth={depth + 1} />
+              <Stream rounds={action.children} done={false} />
             </div>
           )}
         </div>
@@ -232,25 +225,68 @@ function FinalAnswer({ thought, done }: { thought: string; done: boolean }) {
   )
 }
 
-/** 平铺事件流：把轮次压平成「思考块 + 工具 chip + 最终答复」的有序序列 */
-function Stream({ rounds, done, depth }: { rounds: TimelineRound[]; done: boolean; depth: number }) {
+/** 平铺事件流：思考块 + 工具 chip（供过程块内部 / 嵌套子时间线使用） */
+function Stream({ rounds, done }: { rounds: TimelineRound[]; done: boolean }) {
   return (
     <div>
       {rounds.map((round, i) => {
         const isLast = i === rounds.length - 1
-        if (round.actions.length === 0) {
-          // 无动作轮 = 最终答复
-          return <FinalAnswer key={round.index} thought={round.thought} done={done} />
-        }
         return (
           <div key={round.index}>
             {round.thought.trim() && <ThoughtBlock thought={round.thought} live={isLast && !done} />}
             {round.actions.map((a) => (
-              <ToolChip key={a.id} action={a} depth={depth} />
+              <ToolChip key={a.id} action={a} />
             ))}
           </div>
         )
       })}
+    </div>
+  )
+}
+
+/** 执行过程块：整个执行过程折叠成一行（运行中自动展开、结束自动收拢） */
+function ProcessBlock({ rounds, done }: { rounds: TimelineRound[]; done: boolean }) {
+  const { token } = theme.useToken()
+  const [open, setOpen] = useState(true)
+
+  // 结束时自动收拢为一行
+  useEffect(() => {
+    if (done) setOpen(false)
+  }, [done])
+
+  const totalTools = rounds.reduce((s, r) => s + r.actions.length, 0)
+  const totalMs = rounds.reduce((s, r) => s + r.actions.reduce((a, x) => a + x.duration_ms, 0), 0)
+  const dur = totalMs > 0 ? formatDuration(totalMs) : ''
+
+  return (
+    <div style={{ margin: '4px 0' }}>
+      <div
+        onClick={() => setOpen((v) => !v)}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 7,
+          fontSize: 12.5,
+          color: token.colorTextSecondary,
+          cursor: 'pointer',
+          userSelect: 'none',
+          padding: '3px 10px',
+          borderRadius: 8,
+          background: token.colorFillQuaternary,
+        }}
+      >
+        {!done && <LoadingOutlined style={{ color: COLOR.running, fontSize: 12 }} />}
+        <ThunderboltOutlined style={{ fontSize: 11 }} />
+        <span>{done ? '执行过程' : '执行中'}</span>
+        <span style={{ opacity: 0.7 }}>· {totalTools} 步</span>
+        {done && dur && <span style={{ opacity: 0.7 }}>· {dur}</span>}
+        {open ? <UpOutlined style={{ fontSize: 10 }} /> : <DownOutlined style={{ fontSize: 10 }} />}
+      </div>
+      {open && (
+        <div style={{ marginTop: 4, paddingLeft: 4 }}>
+          <Stream rounds={rounds} done={done} />
+        </div>
+      )}
     </div>
   )
 }
@@ -267,7 +303,7 @@ function currentStatus(timeline: Timeline): { text: string; color: string } {
   return { text: '正在思考…', color: COLOR.running }
 }
 
-/** ReAct 时间线：Codex 平铺事件流（思考/工具折叠，最终答复为主体） */
+/** ReAct 时间线：状态行 + 执行过程块（可折叠） + 最终答复 */
 export default function ReActTimeline({ timeline }: { timeline: Timeline }) {
   const { token } = theme.useToken()
 
@@ -276,6 +312,10 @@ export default function ReActTimeline({ timeline }: { timeline: Timeline }) {
   }
 
   const status = currentStatus(timeline)
+  const lastRound = timeline.rounds[timeline.rounds.length - 1]
+  const hasFinal = !!lastRound && lastRound.actions.length === 0
+  const processRounds = hasFinal ? timeline.rounds.slice(0, -1) : timeline.rounds
+  const finalThought = hasFinal ? lastRound.thought : ''
 
   return (
     <div>
@@ -285,7 +325,11 @@ export default function ReActTimeline({ timeline }: { timeline: Timeline }) {
         <span style={{ color: status.color }}>{status.text}</span>
       </div>
 
-      <Stream rounds={timeline.rounds} done={timeline.done} depth={0} />
+      {/* 执行过程块 */}
+      {processRounds.length > 0 && <ProcessBlock rounds={processRounds} done={timeline.done} />}
+
+      {/* 最终答复 */}
+      {hasFinal && <FinalAnswer thought={finalThought} done={timeline.done} />}
 
       {timeline.error && (
         <div style={{ marginTop: 8, color: COLOR.error, fontSize: 13, whiteSpace: 'pre-wrap' }}>错误：{timeline.error}</div>
