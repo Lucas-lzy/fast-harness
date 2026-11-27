@@ -57,7 +57,7 @@ export default function ChatPage({ agentId, sessionId, onAgentChange, onNewSessi
   const [askReq, setAskReq] = useState<AskReq | null>(null)
   const [askInput, setAskInput] = useState('')
   const wsRef = useRef<WebSocket | null>(null)
-  const { turns, start, apply } = useTimelineChat()
+  const { turns, start, apply, reset } = useTimelineChat()
 
   const currentAgent = agents.find((a) => a.id === agentId)
 
@@ -65,8 +65,9 @@ export default function ChatPage({ agentId, sessionId, onAgentChange, onNewSessi
     api.listLeadAgents().then(setAgents).catch((e) => message.error(String(e)))
   }, [])
 
-  // 会话切换时加载历史消息
+  // 会话切换时加载历史消息，并清空上一会话的实时时间线
   useEffect(() => {
+    reset()
     if (sessionId) {
       api
         .getSession(sessionId)

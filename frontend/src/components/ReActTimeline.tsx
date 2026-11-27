@@ -47,7 +47,12 @@ export function useTimelineChat() {
     force()
   }
 
-  return { turns, start, apply }
+  const reset = () => {
+    currentRef.current = null
+    setTurns([])
+  }
+
+  return { turns, start, apply, reset }
 }
 
 function formatDuration(ms: number): string {
