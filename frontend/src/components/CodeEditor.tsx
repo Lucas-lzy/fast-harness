@@ -13,10 +13,6 @@ import { oneDark } from '@codemirror/theme-one-dark'
 import { theme } from 'antd'
 import { isDarkColor } from '../utils'
 
-// 语言 / 主题 用 compartment 动态重配
-const langCompartment = new Compartment()
-const themeCompartment = new Compartment()
-
 /** 扩展名 -> CodeMirror 语言扩展（不支持的类型返回空，纯文本） */
 function langExtension(ext: string) {
   switch (ext) {
@@ -58,8 +54,10 @@ export default function CodeEditor({ value, language, onChange }: Props) {
   const dark = isDarkColor(token.colorBgContainer)
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
+  // 每个编辑器实例独立的 compartment（StrictMode 双挂载 / 重挂载时不可复用模块级实例）
+  const langRef = useRef<Compartment | null>(null)
+  const themeRef = useRef<Compartment | null>(null)
 
-  // 基础主题（背景/文字/行号栏对齐 antd 主题）
   const baseTheme = EditorView.theme({
     '&': { height: '100%', fontSize: '13px', backgroundColor: token.colorBgContainer, color: token.colorText },
     '.cm-scroller': { fontFamily: 'Consolas, "Courier New", monospace', lineHeight: '1.6', overflow: 'auto' },
@@ -70,9 +68,14 @@ export default function CodeEditor({ value, language, onChange }: Props) {
     '.cm-selectionBackground': { backgroundColor: 'rgba(99,102,241,0.25)' },
   })
 
-  // 创建编辑器（仅一次）
+  // 创建编辑器（仅一次，独立 compartment）
   useEffect(() => {
     if (!containerRef.current) return
+    const langCompartment = new Compartment()
+    const themeCompartment = new Compartment()
+    langRef.current = langCompartment
+    themeRef.current = themeCompartment
+
     const view = new EditorView({
       parent: containerRef.current,
       state: EditorState.create({
@@ -93,18 +96,24 @@ export default function CodeEditor({ value, language, onChange }: Props) {
     return () => {
       view.destroy()
       viewRef.current = null
+      langRef.current = null
+      themeRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // 语言切换
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: langCompartment.reconfigure(langExtension(language)) })
+    if (viewRef.current && langRef.current) {
+      viewRef.current.dispatch({ effects: langRef.current.reconfigure(langExtension(language)) })
+    }
   }, [language])
 
   // 主题切换
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: themeCompartment.reconfigure(dark ? oneDark : []) })
+    if (viewRef.current && themeRef.current) {
+      viewRef.current.dispatch({ effects: themeRef.current.reconfigure(dark ? oneDark : []) })
+    }
   }, [dark])
 
   // 外部值同步（切换文件 / 模型写入刷新）

@@ -5,6 +5,7 @@ import {
   ArrowLeftOutlined,
   BugOutlined,
   CodeOutlined,
+  EyeOutlined,
   FileMarkdownOutlined,
   FileTextOutlined,
   FolderOpenOutlined,
@@ -293,8 +294,8 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
                     value={mdMode}
                     onChange={(v) => setMdMode(v as 'source' | 'render')}
                     options={[
-                      { label: '源码', value: 'source' },
-                      { label: '渲染', value: 'render' },
+                      { value: 'source', icon: <CodeOutlined />, title: '源码' },
+                      { value: 'render', icon: <EyeOutlined />, title: '渲染' },
                     ]}
                   />
                 )}
