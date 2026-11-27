@@ -155,8 +155,27 @@ class AgentLoop:
 
     @staticmethod
     def _parse_args(tc: dict) -> dict:
-        """解析工具调用参数（容错：非法 JSON 返回空字典）。"""
+        """解析工具调用参数（容错：非法 JSON 返回空字典；兼容参数被二次包裹）。
+
+        DeepSeek V4 等模型有时把整个参数对象二次包裹进 arguments/args 键
+        （甚至再转成 JSON 字符串），此处解包还原成真正的参数字典。
+        """
         try:
-            return json.loads(tc["function"]["arguments"] or "{}")
+            args = json.loads(tc["function"]["arguments"] or "{}")
         except json.JSONDecodeError:
             return {}
+        if not isinstance(args, dict):
+            return {}
+        if len(args) == 1:
+            key, val = next(iter(args.items()))
+            if key in ("arguments", "args"):
+                if isinstance(val, dict):
+                    return val
+                if isinstance(val, str):
+                    try:
+                        parsed = json.loads(val)
+                        if isinstance(parsed, dict):
+                            return parsed
+                    except json.JSONDecodeError:
+                        pass
+        return args
