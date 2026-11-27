@@ -93,7 +93,13 @@ export default function CodeEditor({ value, language, onChange }: Props) {
       }),
     })
     viewRef.current = view
+    // 首次布局未稳定时强制重新测量，避免初始渲染空白/半渲染
+    requestAnimationFrame(() => view.requestMeasure())
+    // 容器尺寸变化（拖拽目录区等）时重新测量
+    const ro = new ResizeObserver(() => view.requestMeasure())
+    ro.observe(containerRef.current)
     return () => {
+      ro.disconnect()
       view.destroy()
       viewRef.current = null
       langRef.current = null
@@ -126,5 +132,5 @@ export default function CodeEditor({ value, language, onChange }: Props) {
     }
   }, [value])
 
-  return <div ref={containerRef} style={{ height: '100%', overflow: 'hidden' }} />
+  return <div ref={containerRef} style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden' }} />
 }
