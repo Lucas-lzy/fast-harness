@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Avatar, Button, Input, Modal, Select, theme, message } from 'antd'
 import { CopyOutlined, PlusOutlined, RobotOutlined, SendOutlined, UserOutlined } from '@ant-design/icons'
-import ReactMarkdown from 'react-markdown'
 import { api } from '../api'
 import type { LeadAgent } from '../api'
+import Markdown from '../components/Markdown'
 import ReActTimeline, { useTimelineChat } from '../components/ReActTimeline'
 
 interface Msg {
@@ -140,7 +140,7 @@ export default function ChatPage({ agentId, sessionId, onAgentChange, onNewSessi
               lineHeight: 1.65,
             }}
           >
-            {m.role === 'assistant' ? <ReactMarkdown>{m.content}</ReactMarkdown> : <span style={{ whiteSpace: 'pre-wrap' }}>{m.content}</span>}
+            {m.role === 'assistant' ? <Markdown>{m.content}</Markdown> : <span style={{ whiteSpace: 'pre-wrap' }}>{m.content}</span>}
           </div>
           {!isUser && (
             <Button

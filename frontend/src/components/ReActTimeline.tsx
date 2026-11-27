@@ -11,7 +11,7 @@ import {
   ThunderboltOutlined,
   UpOutlined,
 } from '@ant-design/icons'
-import ReactMarkdown from 'react-markdown'
+import Markdown from './Markdown'
 import { applyEvent, createTimeline } from '../timeline'
 import type { Timeline, TimelineAction, TimelineEvent, TimelineRound } from '../timeline'
 import { describeTool } from '../utils'
@@ -99,7 +99,7 @@ function ThoughtBlock({ thought, live }: { thought: string; live: boolean }) {
             color: token.colorTextSecondary,
           }}
         >
-          <ReactMarkdown>{thought}</ReactMarkdown>
+          <Markdown>{thought}</Markdown>
         </div>
       )}
     </div>
@@ -219,7 +219,7 @@ function FinalAnswer({ thought, done }: { thought: string; done: boolean }) {
         </div>
       )}
       <div style={{ lineHeight: 1.7, fontSize: 14, color: token.colorText }}>
-        <ReactMarkdown>{thought}</ReactMarkdown>
+        <Markdown>{thought}</Markdown>
       </div>
     </div>
   )
