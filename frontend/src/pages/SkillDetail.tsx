@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { MouseEvent as ReactMouseEvent } from 'react'
 import { Button, Input, Modal, Tree, message, theme } from 'antd'
 import {
   ArrowLeftOutlined,
@@ -93,6 +94,9 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
   // 当前选中视图的镜像（供 WS 回调读取，避免闭包捕获过期状态）
   const viewRef = useRef({ path: 'SKILL.md', isDir: false, unsupported: false })
   const { turns, start, apply } = useTimelineChat()
+  // 目录区宽度（可拖拽拉伸）
+  const [treeWidth, setTreeWidth] = useState(240)
+  const dragRef = useRef<{ startX: number; startWidth: number } | null>(null)
 
   const entryMap = useMemo(() => new Map(entries.map((e) => [e.path, e.is_dir])), [entries])
   const treeData = useMemo(() => buildTree(entries), [entries])
@@ -105,6 +109,33 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
     api.getSkill(skillId).then(setSkill).catch((e) => message.error(String(e)))
     loadEntries()
   }, [skillId])
+
+  // 目录区拖拽拉伸
+  const startDrag = (e: ReactMouseEvent) => {
+    e.preventDefault()
+    dragRef.current = { startX: e.clientX, startWidth: treeWidth }
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+  }
+
+  useEffect(() => {
+    const move = (e: MouseEvent) => {
+      if (!dragRef.current) return
+      const { startX, startWidth } = dragRef.current
+      setTreeWidth(Math.max(160, Math.min(600, startWidth + (e.clientX - startX))))
+    }
+    const up = () => {
+      dragRef.current = null
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+    return () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+    }
+  }, [])
 
   // 选择文件/目录
   const select = (path: string) => {
@@ -191,16 +222,31 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
 
       {/* 主体 */}
       <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-        {/* 左：目录树 */}
-        <div style={{ width: 240, flexShrink: 0, borderRight: '1px solid rgba(128,128,128,0.12)', overflowY: 'auto', padding: 12 }}>
+        {/* 左：目录树（可拖拽拉伸） */}
+        <div style={{ width: treeWidth, flexShrink: 0, overflowY: 'auto', padding: 12 }}>
           <Tree
             showIcon
+            className="skill-tree"
             treeData={treeData}
             selectedKeys={[selectedPath]}
             onSelect={(keys) => keys[0] && select(String(keys[0]))}
             icon={(props) => (props.isLeaf ? fileIcon(String(props.title)) : props.expanded ? <FolderOpenOutlined /> : <FolderOutlined />)}
           />
         </div>
+
+        {/* 拖拽分隔条 */}
+        <div
+          onMouseDown={startDrag}
+          onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'rgba(128,128,128,0.25)')}
+          onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'transparent')}
+          style={{
+            width: 4,
+            flexShrink: 0,
+            cursor: 'col-resize',
+            background: 'transparent',
+            transition: 'background 0.2s',
+          }}
+        />
 
         {/* 右：文件内容 + 下方 LLM 交互 */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
