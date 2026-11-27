@@ -234,7 +234,7 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
             styles={{
               item: { lineHeight: '22px' },
               itemSwitcher: { width: 14, margin: 0, lineHeight: '22px', textAlign: 'center' },
-              itemIcon: { margin: '0 4px 0 0', display: 'inline-flex', alignItems: 'center' },
+              itemIcon: { width: 'auto', height: 'auto', margin: '0 4px 0 0', flexShrink: 0, display: 'inline-flex', alignItems: 'center' },
               itemTitle: { flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
             }}
           />

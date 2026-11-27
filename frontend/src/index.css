@@ -170,6 +170,8 @@ body {
   width: 14px;
 }
 .skill-tree .ant-tree-node-content-wrapper {
+  display: flex;
+  align-items: center;
   flex: 1;
   min-width: 0;
   overflow: hidden;
