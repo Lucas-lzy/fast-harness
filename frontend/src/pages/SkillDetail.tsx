@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Input, Modal, Tag, Tree, message, theme } from 'antd'
-import { ArrowLeftOutlined, BugOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons'
+import { Button, Input, Modal, Tree, message, theme } from 'antd'
+import {
+  ArrowLeftOutlined,
+  BugOutlined,
+  CodeOutlined,
+  FileMarkdownOutlined,
+  FileTextOutlined,
+  FolderOpenOutlined,
+  FolderOutlined,
+  SaveOutlined,
+  SendOutlined,
+} from '@ant-design/icons'
 import type { DataNode } from 'antd/es/tree'
+import type { ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import { api } from '../api'
 import type { Skill } from '../api'
@@ -37,7 +48,15 @@ const OPTION_LABELS: Record<string, string> = {
   deny: '拒绝',
 }
 
-/** 文件+目录列表 -> 树结构 */
+/** 按文件名返回文件图标（目录用文件夹图标，文件按扩展名区分） */
+function fileIcon(name: string): ReactNode {
+  const ext = name.split('.').pop()?.toLowerCase() ?? ''
+  if (ext === 'md') return <FileMarkdownOutlined />
+  if (['py', 'js', 'ts', 'jsx', 'tsx', 'sh', 'bat', 'html', 'css'].includes(ext)) return <CodeOutlined />
+  return <FileTextOutlined />
+}
+
+/** 文件+目录列表 -> 树结构（目录永远 isLeaf:false，即使空目录也显示为文件夹） */
 function buildTree(entries: FileEntry[]): DataNode[] {
   const root: DataNode[] = []
   const map = new Map<string, DataNode>()
@@ -47,24 +66,19 @@ function buildTree(entries: FileEntry[]): DataNode[] {
     let prefix = ''
     for (let i = 0; i < parts.length; i++) {
       prefix = prefix ? `${prefix}/${parts[i]}` : parts[i]
-      const isLeaf = i === parts.length - 1 && !e.is_dir
+      // 中间段必为目录；末段按 is_dir 判定
+      const isDir = i < parts.length - 1 ? true : e.is_dir
       if (!map.has(prefix)) {
-        const node: DataNode = { key: prefix, title: parts[i], isLeaf }
+        const node: DataNode = { key: prefix, title: parts[i], isLeaf: !isDir }
+        if (isDir) node.children = []
         map.set(prefix, node)
         parent.push(node)
       }
       const node = map.get(prefix)!
-      if (isLeaf) node.isLeaf = true
-      if (!node.children) node.children = []
-      parent = node.children
+      parent = isDir ? (node.children as DataNode[]) : parent
     }
   }
-  const clean = (nodes: DataNode[]): DataNode[] =>
-    nodes.map((n) => {
-      const hasChildren = n.children && n.children.length > 0
-      return hasChildren ? { ...n, isLeaf: false, children: clean(n.children!) } : { key: n.key, title: n.title, isLeaf: true }
-    })
-  return clean(root)
+  return root
 }
 
 /** skill 详情页：顶部信息 / 左目录树(含空目录) / 中可编辑文件 / 下方 LLM 交互调优 */
@@ -113,6 +127,13 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
     }
     api.readSkillFile(skillId, path).then((r) => setFileContent(r.content)).catch((e) => message.error(String(e)))
   }
+
+  // 首次加载后自动打开 SKILL.md
+  useEffect(() => {
+    if (entries.length > 0 && selectedPath === 'SKILL.md' && fileContent === '') {
+      select('SKILL.md')
+    }
+  }, [entries])
 
   useEffect(() => {
     const ws = new WebSocket(`ws://${location.host}/ws/skill-debug`)
@@ -188,7 +209,13 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
       <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
         {/* 左：目录树 */}
         <div style={{ width: 240, flexShrink: 0, borderRight: '1px solid rgba(128,128,128,0.12)', overflowY: 'auto', padding: 12 }}>
-          <Tree treeData={treeData} selectedKeys={[selectedPath]} onSelect={(keys) => keys[0] && select(String(keys[0]))} />
+          <Tree
+            showIcon
+            treeData={treeData}
+            selectedKeys={[selectedPath]}
+            onSelect={(keys) => keys[0] && select(String(keys[0]))}
+            icon={(props) => (props.isLeaf ? fileIcon(String(props.title)) : props.expanded ? <FolderOpenOutlined /> : <FolderOutlined />)}
+          />
         </div>
 
         {/* 右：文件内容 + 下方 LLM 交互 */}
@@ -235,28 +262,35 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
           {/* 下方 LLM 交互调优 */}
           <div style={{ flex: 1, borderTop: '1px solid rgba(128,128,128,0.12)', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
             <div style={{ flex: 1, overflowY: 'auto', padding: 12, minHeight: 0 }}>
-              {chat.map((m, i) => (
-                <div key={i} style={{ marginBottom: 10 }}>
-                  {m.role === 'user' && (
-                    <div style={{ textAlign: 'right', marginBottom: 6 }}>
-                      <span style={{ display: 'inline-block', padding: '6px 12px', borderRadius: 10, background: '#6366f1', color: '#fff', whiteSpace: 'pre-wrap', maxWidth: '80%', textAlign: 'left' }}>
-                        {m.content}
-                      </span>
-                    </div>
-                  )}
-                  {m.role === 'assistant' && (
-                    <div style={{ lineHeight: 1.7 }}>
-                      <ReactMarkdown>{m.content}</ReactMarkdown>
-                    </div>
-                  )}
-                  {m.role === 'error' && <div style={{ color: '#ff4d4f', whiteSpace: 'pre-wrap' }}>错误：{m.content}</div>}
-                </div>
-              ))}
+              {chat.map((m, i) => {
+                const isLastAssistant = m.role === 'assistant' && i === chat.length - 1
+                return (
+                  <div key={i} style={{ marginBottom: 10 }}>
+                    {isLastAssistant && currentTool && (
+                      <div style={{ fontSize: 12, color: token.colorPrimary, marginBottom: 6 }}>
+                        ⚙ 正在执行：{currentTool}
+                      </div>
+                    )}
+                    {m.role === 'user' && (
+                      <div style={{ textAlign: 'right', marginBottom: 6 }}>
+                        <span style={{ display: 'inline-block', padding: '6px 12px', borderRadius: 10, background: '#6366f1', color: '#fff', whiteSpace: 'pre-wrap', maxWidth: '80%', textAlign: 'left' }}>
+                          {m.content}
+                        </span>
+                      </div>
+                    )}
+                    {m.role === 'assistant' && (
+                      <div style={{ lineHeight: 1.7 }}>
+                        <ReactMarkdown>{m.content}</ReactMarkdown>
+                      </div>
+                    )}
+                    {m.role === 'error' && <div style={{ color: '#ff4d4f', whiteSpace: 'pre-wrap' }}>错误：{m.content}</div>}
+                  </div>
+                )
+              })}
             </div>
             <div style={{ padding: 10, display: 'flex', gap: 8 }}>
               <Input value={chatInput} onChange={(e) => setChatInput(e.target.value)} onPressEnter={send} placeholder="和 LLM 交互调优 skill 文件" disabled={busy} />
               <Button type="primary" icon={<SendOutlined />} onClick={send} disabled={busy} />
-              {currentTool && <Tag color="blue" style={{ alignSelf: 'center' }}>正在：{currentTool}</Tag>}
             </div>
           </div>
         </div>

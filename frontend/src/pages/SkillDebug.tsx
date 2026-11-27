@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Input, Modal, Tag, message } from 'antd'
+import { Button, Input, Modal, Tag, message, theme } from 'antd'
 import { ArrowLeftOutlined, SendOutlined } from '@ant-design/icons'
 import ReactMarkdown from 'react-markdown'
 import { api } from '../api'
@@ -32,6 +32,7 @@ const OPTION_LABELS: Record<string, string> = {
 
 /** skill 调试页：对话形式，展示 LLM 详细执行过程 */
 export default function SkillDebug({ skillId, onBack }: Props) {
+  const { token } = theme.useToken()
   const [skill, setSkill] = useState<Skill | null>(null)
   const [chat, setChat] = useState<ChatMsg[]>([])
   const [input, setInput] = useState('')
@@ -108,25 +109,33 @@ export default function SkillDebug({ skillId, onBack }: Props) {
               输入调试指令，观察模型执行过程（如「帮我完善 SKILL.md 的指令」）
             </div>
           )}
-          {chat.map((m, i) => (
-            <div key={i} style={{ marginBottom: 12 }}>
-              {m.role === 'user' && (
-                <div style={{ textAlign: 'right' }}>
-                  <span style={{ display: 'inline-block', padding: '8px 12px', borderRadius: 12, background: '#6366f1', color: '#fff', whiteSpace: 'pre-wrap', maxWidth: '80%' }}>
-                    {m.content}
-                  </span>
-                </div>
-              )}
-              {m.role === 'assistant' && (
-                <div style={{ lineHeight: 1.6 }}>
-                  <ReactMarkdown>{m.content}</ReactMarkdown>
-                </div>
-              )}
-              {m.role === 'error' && (
-                <div style={{ color: '#ff4d4f', whiteSpace: 'pre-wrap' }}>错误：{m.content}</div>
-              )}
-            </div>
-          ))}
+          {chat.map((m, i) => {
+            const isLastAssistant = m.role === 'assistant' && i === chat.length - 1
+            return (
+              <div key={i} style={{ marginBottom: 12 }}>
+                {isLastAssistant && currentTool && (
+                  <div style={{ fontSize: 12, color: token.colorPrimary, marginBottom: 6 }}>
+                    ⚙ 正在执行：{currentTool}
+                  </div>
+                )}
+                {m.role === 'user' && (
+                  <div style={{ textAlign: 'right' }}>
+                    <span style={{ display: 'inline-block', padding: '8px 12px', borderRadius: 12, background: '#6366f1', color: '#fff', whiteSpace: 'pre-wrap', maxWidth: '80%' }}>
+                      {m.content}
+                    </span>
+                  </div>
+                )}
+                {m.role === 'assistant' && (
+                  <div style={{ lineHeight: 1.6 }}>
+                    <ReactMarkdown>{m.content}</ReactMarkdown>
+                  </div>
+                )}
+                {m.role === 'error' && (
+                  <div style={{ color: '#ff4d4f', whiteSpace: 'pre-wrap' }}>错误：{m.content}</div>
+                )}
+              </div>
+            )
+          })}
         </div>
       </div>
 
@@ -134,7 +143,6 @@ export default function SkillDebug({ skillId, onBack }: Props) {
         <div style={{ maxWidth: 820, margin: '0 auto', display: 'flex', gap: 8 }}>
           <Input value={input} onChange={(e) => setInput(e.target.value)} onPressEnter={send} placeholder="输入调试指令" disabled={busy} style={{ borderRadius: 12 }} />
           <Button type="primary" icon={<SendOutlined />} onClick={send} disabled={busy} style={{ borderRadius: 12, height: 40, width: 48 }} />
-          {currentTool && <Tag color="blue" style={{ alignSelf: 'center' }}>正在：{currentTool}</Tag>}
         </div>
       </div>
 

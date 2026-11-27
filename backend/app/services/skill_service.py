@@ -20,8 +20,8 @@ from pathlib import Path
 from backend.infra.storage import Storage, default_data_dir
 from backend.models.skill import Skill
 
-# skill 的可选子目录
-_SUBDIRS = ("scripts", "references", "assets")
+# skill 的可选子目录（temp 用于 LLM 交互时的临时/中间资源）
+_SUBDIRS = ("scripts", "references", "assets", "temp")
 
 
 def _now() -> str:
@@ -60,6 +60,11 @@ class SkillService:
             return Path(row["scripts_dir"])
         return self.data_dir / "skills" / skill_id
 
+    def _ensure_subdirs(self, d: Path) -> None:
+        """补齐资源包子目录（含 temp），幂等。"""
+        for sub in _SUBDIRS:
+            (d / sub).mkdir(parents=True, exist_ok=True)
+
     def _skill_md(self, skill: Skill) -> str:
         """把 skill 组装成 SKILL.md 内容（frontmatter + 指令）。"""
         return f"---\nname: {skill.name}\ndescription: {skill.description}\n---\n\n{skill.instructions}".strip() + "\n"
@@ -97,8 +102,7 @@ class SkillService:
         d = base / folder
         if d.exists():
             d = base / f"{folder}-{skill.id[:8]}"
-        for sub in _SUBDIRS:
-            (d / sub).mkdir(parents=True, exist_ok=True)
+        self._ensure_subdirs(d)
         (d / "SKILL.md").write_text(self._skill_md(skill), encoding="utf-8")
 
         now = _now()
@@ -223,6 +227,7 @@ class SkillService:
         d = self._skill_dir(skill_id)
         if not d.exists():
             return []
+        self._ensure_subdirs(d)  # 历史 skill 补齐 temp/ 等子目录
         entries = []
         for p in d.rglob("*"):
             rel = str(p.relative_to(d)).replace("\\", "/")

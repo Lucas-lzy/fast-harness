@@ -28,6 +28,8 @@ class ToolExecutor:
     _HIGH_RISK_TOOLS: set[str] = {"python", "cli"}
     # 按操作判高风险的工具
     _HIGH_RISK_OPS: dict[str, set[str]] = {"file": {"delete", "rename"}, "directory": {"delete", "rename"}}
+    # 只读操作（越界时走确认；其余写操作在严格模式下直接拒绝）
+    _READ_OPS: dict[str, set[str]] = {"file": {"read", "find"}}
 
     def __init__(
         self,
@@ -36,15 +38,18 @@ class ToolExecutor:
         authorized_dirs: list[str],
         confirm: ConfirmCallback,
         persist_dir: Callable[[str], Awaitable[None]] | None = None,
+        deny_write_outside: bool = False,
     ) -> None:
         """初始化执行器。
 
         参数:
             registry: 工具注册表。
-            workspace: lead agent 工作空间（相对路径的基准）。
+            workspace: 工作空间（相对路径的基准）。
             authorized_dirs: 授权目录列表。
             confirm: 确认回调。
             persist_dir: 「永久允许」时把路径持久化到授权目录的回调。
+            deny_write_outside: 为 True 时，写操作越界直接拒绝（不弹确认）；
+                只读操作越界仍走确认。用于 skill 交互等限定在资源包内写文件的场景。
         """
         self._registry = registry
         self._workspace = Path(workspace)
@@ -52,6 +57,7 @@ class ToolExecutor:
         self._danger = DangerCommandFilter()
         self._confirm = confirm
         self._persist_dir = persist_dir
+        self._deny_write_outside = deny_write_outside
         # 会话内「不再询问」的 (tool, operation) 集合
         self._session_allowed: set[tuple[str, str]] = set()
 
@@ -78,6 +84,7 @@ class ToolExecutor:
         if tool is None:
             return f"未知工具: {name}"
         args = dict(args)
+        op = args.get("operation", "")
 
         # 1. 路径解析 + 越界校验
         for key in self._PATH_ARGS.get(name, []):
@@ -85,6 +92,10 @@ class ToolExecutor:
                 resolved = self._resolve(args[key])
                 args[key] = str(resolved)
                 if not self._guard.is_allowed(str(resolved)):
+                    # 只读操作（file read/find）越界走确认；写操作越界在严格模式下直接拒绝
+                    is_read = op in self._READ_OPS.get(name, set())
+                    if self._deny_write_outside and not is_read:
+                        return f"拒绝在授权目录之外写入：{resolved}（仅允许在 skill 资源包内生成文件）"
                     # 永久允许授权「所在目录」，而非文件本身（文件夹级别）
                     folder = resolved.parent
                     choice = await self._confirm(
@@ -104,7 +115,6 @@ class ToolExecutor:
             return "危险指令已拦截，不予执行"
 
         # 3. 高风险确认
-        op = args.get("operation", "")
         high_risk = (
             name in self._HIGH_RISK_TOOLS
             or op in self._HIGH_RISK_OPS.get(name, set())

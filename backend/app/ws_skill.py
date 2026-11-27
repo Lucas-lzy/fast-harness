@@ -71,17 +71,28 @@ async def ws_skill_debug(websocket: WebSocket) -> None:
                 conversation[:] = []
                 current_skill_id = skill_id
 
-            # workspace = skill 根目录（agent 可在此读写文件）
-            workspace = default_data_dir() / "skills" / skill.id
+            # workspace = skill 资源包根目录（agent 只能在此包内写文件）
+            workspace = Path(skill.scripts_dir) if skill.scripts_dir else (default_data_dir() / "skills" / skill.id)
             workspace.mkdir(parents=True, exist_ok=True)
+            # 确保 temp/ 等子目录存在（含历史 skill 补齐）
+            for sub in ("scripts", "references", "assets", "temp"):
+                (workspace / sub).mkdir(parents=True, exist_ok=True)
 
             async def persist_dir(path: str) -> None:
                 pass  # 调试模式不持久化授权目录
 
             registry = build_basic_tools(str(workspace), _venv_manager)
-            executor = ToolExecutor(registry, str(workspace), [str(workspace)], confirm, persist_dir)
+            executor = ToolExecutor(registry, str(workspace), [str(workspace)], confirm, persist_dir, deny_write_outside=True)
             loop = AgentLoop(model_router, executor, "pro")
-            system = skill.instructions or ""
+            # 注入工作目录约定：临时文件进 temp/，成品落资源包对应位置，禁止越界写文件
+            workspace_guidance = (
+                f"\n\n## 工作目录约定\n"
+                f"当前 skill 资源包目录：{workspace}\n"
+                f"- 所有临时/中间文件一律写入 {workspace}/temp/ 目录。\n"
+                f"- 最终交付的 skill 内容写到资源包对应位置：SKILL.md 在包根、代码放 scripts/、文档放 references/、资源放 assets/。\n"
+                f"- 不得在资源包目录之外生成任何文件；如需读取外部文件会向用户请求确认。\n"
+            )
+            system = (skill.instructions or "") + workspace_guidance
 
             conversation.append({"role": "user", "content": instruction})
             reply_parts: list[str] = []
