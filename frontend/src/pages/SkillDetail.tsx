@@ -95,6 +95,8 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
   const dirtyRef = useRef(false)
   // 当前选中视图的镜像（供 WS 回调读取，避免闭包捕获过期状态）
   const viewRef = useRef({ path: 'SKILL.md', isDir: false, unsupported: false })
+  // 最新内容镜像（自动保存 / 切换落盘时读取，避免闭包捕获过期内容）
+  const contentRef = useRef('')
   const { turns, start, apply } = useTimelineChat()
   // 目录区宽度（可拖拽拉伸）
   const [treeWidth, setTreeWidth] = useState(240)
@@ -116,6 +118,11 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
     api.getSkill(skillId).then(setSkill).catch((e) => message.error(String(e)))
     loadEntries()
   }, [skillId])
+
+  // 同步最新内容到 ref（供自动保存/切换落盘读取）
+  useEffect(() => {
+    contentRef.current = fileContent
+  }, [fileContent])
 
   // 目录区拖拽拉伸
   const startDrag = (e: ReactMouseEvent) => {
@@ -146,12 +153,21 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
 
   // 选择文件/目录
   const select = (path: string) => {
+    // 切换前落盘当前未保存的编辑（避免切换到新文件后丢失）
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+    if (dirtyRef.current && !viewRef.current.isDir && !viewRef.current.unsupported && viewRef.current.path) {
+      api.writeSkillFile(skillId, viewRef.current.path, contentRef.current).catch(() => {})
+    }
+    dirtyRef.current = false
+    setSaveState('clean')
+
     setSelectedPath(path)
     const isDir = entryMap.get(path) ?? false
     setSelectedIsDir(isDir)
     setUnsupported(false)
-    dirtyRef.current = false
-    setSaveState('clean')
     viewRef.current = { path, isDir, unsupported: false }
     if (isDir) {
       setFileContent('')
@@ -185,11 +201,12 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
     }
   }
 
-  // 自动保存（防抖）
+  // 自动保存（防抖）：从 ref 读最新路径与内容，避免闭包捕获过期值
   const doSave = async () => {
-    if (!selectedPath || selectedIsDir || unsupported) return
+    const { path, isDir, unsupported } = viewRef.current
+    if (!path || isDir || unsupported) return
     setSaveState('saving')
-    await api.writeSkillFile(skillId, selectedPath, fileContent)
+    await api.writeSkillFile(skillId, path, contentRef.current)
     dirtyRef.current = false
     setSaveState('clean')
     loadEntries()
@@ -335,6 +352,7 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
                     language={extOf(selectedPath)}
                     onChange={(v) => {
                       setFileContent(v)
+                      contentRef.current = v
                       scheduleSave()
                     }}
                   />

@@ -57,6 +57,14 @@ export default function CodeEditor({ value, language, onChange }: Props) {
   // 每个编辑器实例独立的 compartment（StrictMode 双挂载 / 重挂载时不可复用模块级实例）
   const langRef = useRef<Compartment | null>(null)
   const themeRef = useRef<Compartment | null>(null)
+  // 始终指向最新 onChange，避免 updateListener 捕获过期闭包（否则会写错文件/清空内容）
+  const onChangeRef = useRef(onChange)
+  // 标记程序化同步（外部 value 变化），避免误触发 onChange 导致脏标记
+  const syncingRef = useRef(false)
+
+  useEffect(() => {
+    onChangeRef.current = onChange
+  })
 
   const baseTheme = EditorView.theme({
     '&': { height: '100%', fontSize: '13px', backgroundColor: token.colorBgContainer, color: token.colorText },
@@ -87,7 +95,9 @@ export default function CodeEditor({ value, language, onChange }: Props) {
           EditorView.lineWrapping,
           baseTheme,
           EditorView.updateListener.of((u) => {
-            if (u.docChanged) onChange(u.state.doc.toString())
+            if (u.docChanged && !syncingRef.current) {
+              onChangeRef.current(u.state.doc.toString())
+            }
           }),
         ],
       }),
@@ -128,7 +138,9 @@ export default function CodeEditor({ value, language, onChange }: Props) {
     if (!view) return
     const current = view.state.doc.toString()
     if (value !== current) {
+      syncingRef.current = true
       view.dispatch({ changes: { from: 0, to: current.length, insert: value } })
+      syncingRef.current = false
     }
   }, [value])
 
