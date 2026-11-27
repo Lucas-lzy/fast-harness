@@ -16,7 +16,7 @@ class DirTool(Tool):
     parameters = {
         "type": "object",
         "properties": {
-            "operation": {"type": "string", "enum": ["create", "delete", "rename"], "description": "操作类型"},
+            "operation": {"type": "string", "enum": ["create", "delete", "rename"], "description": "操作类型，必填：create=创建 / delete=删除 / rename=改名"},
             "path": {"type": "string", "description": "目录路径（相对路径基于工作空间）"},
             "new_path": {"type": "string", "description": "新路径（rename 时用）"},
         },

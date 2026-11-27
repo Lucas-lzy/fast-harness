@@ -19,7 +19,7 @@ class FileTool(Tool):
             "operation": {
                 "type": "string",
                 "enum": ["read", "write", "create", "find", "delete", "rename"],
-                "description": "操作类型",
+                "description": "操作类型，必填：read=读取 / write=写入 / create=创建 / find=查找 / delete=删除 / rename=改名",
             },
             "path": {"type": "string", "description": "文件路径（相对路径基于工作空间）"},
             "content": {"type": "string", "description": "写入内容（write 时用）"},

@@ -86,6 +86,21 @@ class ToolExecutor:
         args = dict(args)
         op = args.get("operation", "")
 
+        # 兼容部分模型遗漏必填 operation 参数：按其它参数推断默认操作（读/建为最安全默认）
+        if not op:
+            if name == "file":
+                if args.get("content") is not None:
+                    op = "write"
+                elif args.get("new_path") is not None:
+                    op = "rename"
+                elif args.get("pattern") is not None:
+                    op = "find"
+                else:
+                    op = "read"
+            elif name == "directory":
+                op = "rename" if args.get("new_path") is not None else "create"
+            args["operation"] = op
+
         # 1. 路径解析 + 越界校验
         for key in self._PATH_ARGS.get(name, []):
             if args.get(key):
