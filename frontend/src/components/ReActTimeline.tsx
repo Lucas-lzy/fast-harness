@@ -4,10 +4,12 @@ import {
   BulbOutlined,
   CheckCircleFilled,
   CloseCircleFilled,
+  DownOutlined,
   EyeOutlined,
   LoadingOutlined,
   SyncOutlined,
   ThunderboltOutlined,
+  UpOutlined,
 } from '@ant-design/icons'
 import ReactMarkdown from 'react-markdown'
 import { applyEvent, createTimeline } from '../timeline'
@@ -60,51 +62,137 @@ function formatDuration(ms: number): string {
   return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`
 }
 
-/** 单个动作：工具调用 + 观察结果 + 嵌套子时间线 */
-function ActionItem({ action, depth }: { action: TimelineAction; depth: number }) {
+/** 思考块：默认折叠，流式时自动展开 */
+function ThoughtBlock({ thought, live }: { thought: string; live: boolean }) {
   const { token } = theme.useToken()
-  const [showRaw, setShowRaw] = useState(false)
-
-  const statusColor = action.status === 'running' ? COLOR.running : action.status === 'error' ? COLOR.error : COLOR.done
-  const hasMoreRaw = action.raw.length > action.summary.length
+  const [open, setOpen] = useState(false)
+  const expanded = live || open
 
   return (
-    <div style={{ marginTop: 6, paddingLeft: 12, borderLeft: `2px solid ${token.colorBorderSecondary}` }}>
-      {/* 动作行 */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-        {action.status === 'running' ? (
-          <LoadingOutlined style={{ color: statusColor, fontSize: 13 }} />
+    <div style={{ margin: '4px 0' }}>
+      <div
+        onClick={() => setOpen((v) => !v)}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          fontSize: 12.5,
+          color: token.colorTextTertiary,
+          cursor: 'pointer',
+          userSelect: 'none',
+        }}
+      >
+        <BulbOutlined />
+        <span>{live ? '思考中…' : '思考'}</span>
+        {live && <LoadingOutlined style={{ fontSize: 11 }} />}
+        {expanded ? <UpOutlined style={{ fontSize: 10 }} /> : <DownOutlined style={{ fontSize: 10 }} />}
+      </div>
+      {expanded && (
+        <div
+          style={{
+            marginTop: 4,
+            padding: '8px 12px',
+            borderRadius: 8,
+            background: token.colorFillQuaternary,
+            fontSize: 13,
+            lineHeight: 1.6,
+            color: token.colorTextSecondary,
+          }}
+        >
+          <ReactMarkdown>{thought}</ReactMarkdown>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** 工具活动：紧凑一行 chip，默认折叠，运行中自动展开 */
+function ToolChip({ action, depth }: { action: TimelineAction; depth: number }) {
+  const { token } = theme.useToken()
+  const [open, setOpen] = useState(false)
+  const running = action.status === 'running'
+  const expanded = running || open
+
+  const statusColor = running ? COLOR.running : action.status === 'error' ? COLOR.error : COLOR.done
+
+  return (
+    <div style={{ margin: '3px 0' }}>
+      {/* 一行 chip */}
+      <div
+        onClick={() => setOpen((v) => !v)}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 7,
+          fontSize: 12.5,
+          color: token.colorText,
+          cursor: 'pointer',
+          padding: '3px 10px',
+          borderRadius: 14,
+          border: `1px solid ${token.colorBorderSecondary}`,
+          background: token.colorBgContainer,
+          userSelect: 'none',
+        }}
+      >
+        {running ? (
+          <LoadingOutlined style={{ color: statusColor, fontSize: 12 }} />
         ) : action.status === 'error' ? (
-          <CloseCircleFilled style={{ color: statusColor, fontSize: 13 }} />
+          <CloseCircleFilled style={{ color: statusColor, fontSize: 12 }} />
         ) : (
-          <CheckCircleFilled style={{ color: statusColor, fontSize: 13 }} />
+          <CheckCircleFilled style={{ color: statusColor, fontSize: 12 }} />
         )}
-        <ThunderboltOutlined style={{ color: token.colorTextTertiary, fontSize: 12 }} />
-        <span style={{ fontWeight: 500, color: token.colorText }}>{describeTool(action.name, action.args)}</span>
-        {action.duration_ms > 0 && <span style={{ color: token.colorTextTertiary, fontSize: 12 }}>{formatDuration(action.duration_ms)}</span>}
+        <ThunderboltOutlined style={{ color: token.colorTextTertiary, fontSize: 11 }} />
+        <span>{describeTool(action.name, action.args)}</span>
+        {action.duration_ms > 0 && <span style={{ color: token.colorTextTertiary, fontSize: 11 }}>{formatDuration(action.duration_ms)}</span>}
         {action.repeat_previous_round !== undefined && (
-          <span style={{ color: COLOR.warn, fontSize: 12 }}>
-            <SyncOutlined /> 重复调用（R{action.repeat_previous_round}）
+          <span style={{ color: COLOR.warn, fontSize: 11 }}>
+            <SyncOutlined /> 重复
           </span>
         )}
+        {expanded ? <UpOutlined style={{ fontSize: 10, color: token.colorTextTertiary }} /> : <DownOutlined style={{ fontSize: 10, color: token.colorTextTertiary }} />}
       </div>
 
-      {/* 观察结果 */}
-      {action.summary && (
-        <div style={{ marginTop: 4, fontSize: 12.5, color: action.is_error ? COLOR.error : token.colorTextSecondary }}>
-          <EyeOutlined style={{ marginRight: 4 }} />
-          <span style={{ whiteSpace: 'pre-wrap' }}>{action.summary}</span>
-          {hasMoreRaw && (
-            <a
-              style={{ marginLeft: 8, fontSize: 12 }}
-              onClick={() => setShowRaw((v) => !v)}
-            >
-              {showRaw ? '[▴ 收起]' : '[▸ 原始]'}
-            </a>
+      {/* 展开详情 */}
+      {expanded && (
+        <div style={{ marginTop: 4, paddingLeft: 12, borderLeft: `2px solid ${token.colorBorderSecondary}`, fontSize: 12.5 }}>
+          {/* 参数 */}
+          {Object.keys(action.args).length > 0 && (
+            <div style={{ color: token.colorTextTertiary, fontFamily: 'Consolas, "Courier New", monospace', fontSize: 12, marginBottom: 4 }}>
+              {JSON.stringify(action.args, null, 2)}
+            </div>
+          )}
+          {/* 观察结果 */}
+          {action.summary && (
+            <div style={{ color: action.is_error ? COLOR.error : token.colorTextSecondary, whiteSpace: 'pre-wrap' }}>
+              <EyeOutlined style={{ marginRight: 4 }} />
+              {action.summary}
+            </div>
+          )}
+          {action.raw && action.raw.length > action.summary.length && (
+            <RawBlock raw={action.raw} />
+          )}
+          {/* 嵌套 sub agent 时间线 */}
+          {action.children.length > 0 && (
+            <div style={{ marginTop: 6 }}>
+              <Stream rounds={action.children} done={false} depth={depth + 1} />
+            </div>
           )}
         </div>
       )}
-      {showRaw && hasMoreRaw && (
+    </div>
+  )
+}
+
+/** 观察原始输出（可折叠） */
+function RawBlock({ raw }: { raw: string }) {
+  const { token } = theme.useToken()
+  const [show, setShow] = useState(false)
+  return (
+    <div style={{ marginTop: 2 }}>
+      <a style={{ fontSize: 11 }} onClick={() => setShow((v) => !v)}>
+        {show ? '[▴ 收起原始]' : '[▸ 原始]'}
+      </a>
+      {show && (
         <div
           style={{
             marginTop: 4,
@@ -116,94 +204,70 @@ function ActionItem({ action, depth }: { action: TimelineAction; depth: number }
             padding: '6px 10px',
             maxHeight: 260,
             overflowY: 'auto',
+            fontFamily: 'Consolas, "Courier New", monospace',
           }}
         >
-          {action.raw}
-        </div>
-      )}
-
-      {/* 嵌套子时间线（sub agent 轮次上抛） */}
-      {action.children.length > 0 && (
-        <div style={{ marginTop: 6 }}>
-          <RoundList rounds={action.children} depth={depth + 1} done={false} />
+          {raw}
         </div>
       )}
     </div>
   )
 }
 
-/** 轮次列表（递归：顶层或某动作的嵌套子时间线） */
-function RoundList({ rounds, depth, done }: { rounds: TimelineRound[]; depth: number; done: boolean }) {
+/** 最终答复：主体内容，突出展示 */
+function FinalAnswer({ thought, done }: { thought: string; done: boolean }) {
+  const { token } = theme.useToken()
+  return (
+    <div style={{ marginTop: 6 }}>
+      {done && (
+        <div style={{ fontSize: 12, color: COLOR.done, marginBottom: 4, fontWeight: 500 }}>
+          <CheckCircleFilled style={{ marginRight: 4 }} />
+          已完成
+        </div>
+      )}
+      <div style={{ lineHeight: 1.7, fontSize: 14, color: token.colorText }}>
+        <ReactMarkdown>{thought}</ReactMarkdown>
+      </div>
+    </div>
+  )
+}
+
+/** 平铺事件流：把轮次压平成「思考块 + 工具 chip + 最终答复」的有序序列 */
+function Stream({ rounds, done, depth }: { rounds: TimelineRound[]; done: boolean; depth: number }) {
   return (
     <div>
-      {rounds.map((r, i) => {
+      {rounds.map((round, i) => {
         const isLast = i === rounds.length - 1
-        const isFinal = r.actions.length === 0
-        return <Round key={r.index} round={r} depth={depth} isLast={isLast} isFinal={isFinal} done={done} />
+        if (round.actions.length === 0) {
+          // 无动作轮 = 最终答复
+          return <FinalAnswer key={round.index} thought={round.thought} done={done} />
+        }
+        return (
+          <div key={round.index}>
+            {round.thought.trim() && <ThoughtBlock thought={round.thought} live={isLast && !done} />}
+            {round.actions.map((a) => (
+              <ToolChip key={a.id} action={a} depth={depth} />
+            ))}
+          </div>
+        )
       })}
     </div>
   )
 }
 
-/** 单轮：Thought + 若干 Action */
-function Round({ round, depth, isLast, isFinal, done }: { round: TimelineRound; depth: number; isLast: boolean; isFinal: boolean; done: boolean }) {
-  const { token } = theme.useToken()
-
-  // 纯文本轮（无动作）= 最终答复/结论
-  if (isFinal) {
-    return (
-      <div style={{ marginTop: 8 }}>
-        {done && (
-          <div style={{ fontSize: 12, color: COLOR.done, marginBottom: 4, fontWeight: 500 }}>
-            <CheckCircleFilled style={{ marginRight: 4 }} />
-            Final Answer
-          </div>
-        )}
-        <div style={{ lineHeight: 1.7, fontSize: 14, color: token.colorText }}>
-          <ReactMarkdown>{round.thought}</ReactMarkdown>
-        </div>
-      </div>
-    )
+/** 当前执行状态文案 */
+function currentStatus(timeline: Timeline): { text: string; color: string } {
+  if (timeline.error) return { text: '出错', color: COLOR.error }
+  if (timeline.done) return { text: '已完成', color: COLOR.done }
+  for (let i = timeline.rounds.length - 1; i >= 0; i--) {
+    for (const a of timeline.rounds[i].actions) {
+      if (a.status === 'running') return { text: describeTool(a.name, a.args), color: COLOR.running }
+    }
   }
-
-  return (
-    <div style={{ marginTop: 10 }}>
-      {/* 轮次标签 */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 2 }}>
-        <span
-          style={{
-            fontSize: 11,
-            fontWeight: 600,
-            color: token.colorTextTertiary,
-            background: token.colorFillQuaternary,
-            borderRadius: 6,
-            padding: '1px 7px',
-          }}
-        >
-          R{round.index}
-        </span>
-        {isLast && !done && <LoadingOutlined style={{ color: COLOR.running, fontSize: 12 }} />}
-      </div>
-
-      {/* Thought */}
-      {round.thought.trim() && (
-        <div style={{ display: 'flex', gap: 6, fontSize: 13, color: token.colorTextSecondary }}>
-          <BulbOutlined style={{ color: token.colorTextTertiary, fontSize: 12, marginTop: 4 }} />
-          <div style={{ lineHeight: 1.6, flex: 1 }}>
-            <ReactMarkdown>{round.thought}</ReactMarkdown>
-          </div>
-        </div>
-      )}
-
-      {/* Actions */}
-      {round.actions.map((a) => (
-        <ActionItem key={a.id} action={a} depth={depth} />
-      ))}
-    </div>
-  )
+  return { text: '正在思考…', color: COLOR.running }
 }
 
-/** ReAct 时间线：统一渲染 lead / sub agent / skill 的执行过程 */
+/** ReAct 时间线：Codex 平铺事件流（思考/工具折叠，最终答复为主体） */
 export default function ReActTimeline({ timeline }: { timeline: Timeline }) {
   const { token } = theme.useToken()
 
@@ -211,18 +275,17 @@ export default function ReActTimeline({ timeline }: { timeline: Timeline }) {
     return null
   }
 
-  const totalRounds = timeline.rounds.length
-  const status = timeline.done ? (timeline.error ? '出错' : '已收敛') : '执行中'
+  const status = currentStatus(timeline)
 
   return (
     <div>
-      {/* 头部：轮次计数 + 状态 */}
-      <div style={{ fontSize: 12, color: token.colorTextTertiary, marginBottom: 6 }}>
-        {totalRounds > 0 && <span>已进行 {totalRounds} 轮 · </span>}
-        <span style={{ color: timeline.error ? COLOR.error : timeline.done ? COLOR.done : COLOR.running }}>{status}</span>
+      {/* 状态行 */}
+      <div style={{ fontSize: 12, color: token.colorTextTertiary, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+        {!timeline.done && <LoadingOutlined style={{ color: status.color, fontSize: 12 }} />}
+        <span style={{ color: status.color }}>{status.text}</span>
       </div>
 
-      <RoundList rounds={timeline.rounds} depth={0} done={timeline.done} />
+      <Stream rounds={timeline.rounds} done={timeline.done} depth={0} />
 
       {timeline.error && (
         <div style={{ marginTop: 8, color: COLOR.error, fontSize: 13, whiteSpace: 'pre-wrap' }}>错误：{timeline.error}</div>
