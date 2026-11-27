@@ -1,19 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Input, Modal, Tag, message, theme } from 'antd'
 import { ArrowLeftOutlined, SendOutlined } from '@ant-design/icons'
-import ReactMarkdown from 'react-markdown'
 import { api } from '../api'
 import type { Skill } from '../api'
-import { describeTool } from '../utils'
+import ReActTimeline, { useTimelineChat } from '../components/ReActTimeline'
 
 interface Props {
   skillId: string
   onBack: () => void
-}
-
-interface ChatMsg {
-  role: 'user' | 'assistant' | 'error'
-  content: string
 }
 
 interface ConfirmReq {
@@ -30,17 +24,15 @@ const OPTION_LABELS: Record<string, string> = {
   deny: '拒绝',
 }
 
-/** skill 调试页：对话形式，展示 LLM 详细执行过程 */
+/** skill 调试页：对话形式，用 ReAct 时间线展示 LLM 实时执行过程 */
 export default function SkillDebug({ skillId, onBack }: Props) {
   const { token } = theme.useToken()
   const [skill, setSkill] = useState<Skill | null>(null)
-  const [chat, setChat] = useState<ChatMsg[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
-  // 单个「当前工具」轮播指示（每次 tool_call 覆盖）
-  const [currentTool, setCurrentTool] = useState('')
   const [confirmReq, setConfirmReq] = useState<ConfirmReq | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
+  const { turns, start, apply } = useTimelineChat()
 
   useEffect(() => {
     api.getSkill(skillId).then(setSkill).catch((e) => message.error(String(e)))
@@ -51,37 +43,20 @@ export default function SkillDebug({ skillId, onBack }: Props) {
     wsRef.current = ws
     ws.onmessage = (ev) => {
       const data = JSON.parse(ev.data)
-      if (data.type === 'token') {
-        append('assistant', data.content)
-      } else if (data.type === 'tool_call') {
-        setCurrentTool(describeTool(data.name, data.args || {}))
-      } else if (data.type === 'confirm_request') {
+      if (data.type === 'confirm_request') {
         setConfirmReq(data)
-      } else if (data.type === 'done') {
-        setBusy(false)
-        setCurrentTool('')
-      } else if (data.type === 'error') {
-        setBusy(false)
-        setCurrentTool('')
-        append('error', data.message)
+      } else {
+        // 时间线事件：token / round_start / action / observation / repeat_detected / done / error
+        apply(data)
+        if (data.type === 'done' || data.type === 'error') setBusy(false)
       }
     }
     return () => ws.close()
   }, [])
 
-  const append = (role: ChatMsg['role'], content: string) => {
-    setChat((m) => {
-      const last = m[m.length - 1]
-      if (last && last.role === role) {
-        return [...m.slice(0, -1), { ...last, content: last.content + content }]
-      }
-      return [...m, { role, content }]
-    })
-  }
-
   const send = () => {
     if (!input.trim()) return
-    setChat((m) => [...m, { role: 'user', content: input }])
+    start(input)
     setBusy(true)
     wsRef.current?.send(JSON.stringify({ type: 'skill_instruction', skill_id: skillId, instruction: input }))
     setInput('')
@@ -104,38 +79,34 @@ export default function SkillDebug({ skillId, onBack }: Props) {
 
       <div className="chat-scroll" style={{ flex: 1, overflowY: 'auto', padding: 20, minHeight: 0 }}>
         <div style={{ maxWidth: 820, margin: '0 auto' }}>
-          {chat.length === 0 && (
+          {turns.length === 0 && (
             <div style={{ textAlign: 'center', opacity: 0.5, marginTop: 80 }}>
               输入调试指令，观察模型执行过程（如「帮我完善 SKILL.md 的指令」）
             </div>
           )}
-          {chat.map((m, i) => {
-            const isLastAssistant = m.role === 'assistant' && i === chat.length - 1
-            return (
-              <div key={i} style={{ marginBottom: 12 }}>
-                {isLastAssistant && currentTool && (
-                  <div style={{ fontSize: 12, color: token.colorPrimary, marginBottom: 6 }}>
-                    ⚙ 正在执行：{currentTool}
-                  </div>
-                )}
-                {m.role === 'user' && (
-                  <div style={{ textAlign: 'right' }}>
-                    <span style={{ display: 'inline-block', padding: '8px 12px', borderRadius: 12, background: '#6366f1', color: '#fff', whiteSpace: 'pre-wrap', maxWidth: '80%' }}>
-                      {m.content}
-                    </span>
-                  </div>
-                )}
-                {m.role === 'assistant' && (
-                  <div style={{ lineHeight: 1.6 }}>
-                    <ReactMarkdown>{m.content}</ReactMarkdown>
-                  </div>
-                )}
-                {m.role === 'error' && (
-                  <div style={{ color: '#ff4d4f', whiteSpace: 'pre-wrap' }}>错误：{m.content}</div>
-                )}
+          {turns.map((turn, i) => (
+            <div key={i} style={{ marginBottom: 18 }}>
+              {/* 用户输入 */}
+              <div style={{ textAlign: 'right', marginBottom: 8 }}>
+                <span
+                  style={{
+                    display: 'inline-block',
+                    padding: '8px 12px',
+                    borderRadius: 12,
+                    background: token.colorPrimary,
+                    color: '#fff',
+                    whiteSpace: 'pre-wrap',
+                    maxWidth: '80%',
+                    textAlign: 'left',
+                  }}
+                >
+                  {turn.user}
+                </span>
               </div>
-            )
-          })}
+              {/* agent 执行时间线 */}
+              <ReActTimeline timeline={turn.timeline} />
+            </div>
+          ))}
         </div>
       </div>
 

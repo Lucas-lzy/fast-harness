@@ -13,20 +13,15 @@ import {
 } from '@ant-design/icons'
 import type { DataNode } from 'antd/es/tree'
 import type { ReactNode } from 'react'
-import ReactMarkdown from 'react-markdown'
 import { api } from '../api'
 import type { Skill } from '../api'
-import { describeTool, isSupportedFile, SUPPORTED_EXTS } from '../utils'
+import ReActTimeline, { useTimelineChat } from '../components/ReActTimeline'
+import { isSupportedFile, SUPPORTED_EXTS } from '../utils'
 
 interface Props {
   skillId: string
   onBack: () => void
   onDebug: () => void
-}
-
-interface ChatMsg {
-  role: 'user' | 'assistant' | 'error'
-  content: string
 }
 
 interface ConfirmReq {
@@ -90,13 +85,14 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
   const [selectedIsDir, setSelectedIsDir] = useState(false)
   const [fileContent, setFileContent] = useState('')
   const [unsupported, setUnsupported] = useState(false)
-  // 下方 LLM 交互
-  const [chat, setChat] = useState<ChatMsg[]>([])
-  const [chatInput, setChatInput] = useState('')
   const [busy, setBusy] = useState(false)
-  const [currentTool, setCurrentTool] = useState('')
   const [confirmReq, setConfirmReq] = useState<ConfirmReq | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
+  // 当前打开文件是否有未保存修改（有则实时刷新时不覆盖用户编辑）
+  const dirtyRef = useRef(false)
+  // 当前选中视图的镜像（供 WS 回调读取，避免闭包捕获过期状态）
+  const viewRef = useRef({ path: 'SKILL.md', isDir: false, unsupported: false })
+  const { turns, start, apply } = useTimelineChat()
 
   const entryMap = useMemo(() => new Map(entries.map((e) => [e.path, e.is_dir])), [entries])
   const treeData = useMemo(() => buildTree(entries), [entries])
@@ -116,12 +112,15 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
     const isDir = entryMap.get(path) ?? false
     setSelectedIsDir(isDir)
     setUnsupported(false)
+    dirtyRef.current = false
+    viewRef.current = { path, isDir, unsupported: false }
     if (isDir) {
       setFileContent('')
       return
     }
     if (!isSupportedFile(path)) {
       setUnsupported(true)
+      viewRef.current = { path, isDir, unsupported: true }
       setFileContent('')
       return
     }
@@ -135,53 +134,38 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
     }
   }, [entries])
 
+  // 实时刷新：重新拉目录树 + 重读当前打开文件（未编辑时）
+  const refreshFiles = () => {
+    loadEntries()
+    const { path, isDir, unsupported } = viewRef.current
+    if (!isDir && !unsupported && !dirtyRef.current && path) {
+      api.readSkillFile(skillId, path).then((r) => setFileContent(r.content)).catch(() => {})
+    }
+  }
+
   useEffect(() => {
     const ws = new WebSocket(`ws://${location.host}/ws/skill-debug`)
     wsRef.current = ws
     ws.onmessage = (ev) => {
       const data = JSON.parse(ev.data)
-      if (data.type === 'token') {
-        append('assistant', data.content)
-      } else if (data.type === 'tool_call') {
-        setCurrentTool(describeTool(data.name, data.args || {}))
-      } else if (data.type === 'confirm_request') {
+      if (data.type === 'confirm_request') {
         setConfirmReq(data)
-      } else if (data.type === 'done') {
-        setBusy(false)
-        setCurrentTool('')
-        loadEntries() // 模型可能改了文件，刷新目录树
-      } else if (data.type === 'error') {
-        setBusy(false)
-        setCurrentTool('')
-        append('error', data.message)
+      } else {
+        apply(data)
+        // 工具执行后 / 结束时，实时刷新资源包文件展示
+        if (data.type === 'observation' || data.type === 'done') refreshFiles()
+        if (data.type === 'done' || data.type === 'error') setBusy(false)
       }
     }
     return () => ws.close()
   }, [skillId])
 
-  const append = (role: ChatMsg['role'], content: string) => {
-    setChat((m) => {
-      const last = m[m.length - 1]
-      if (last && last.role === role) {
-        return [...m.slice(0, -1), { ...last, content: last.content + content }]
-      }
-      return [...m, { role, content }]
-    })
-  }
-
   const saveFile = async () => {
     if (!selectedPath || selectedIsDir || unsupported) return
     await api.writeSkillFile(skillId, selectedPath, fileContent)
+    dirtyRef.current = false
     message.success('已保存')
     loadEntries()
-  }
-
-  const send = () => {
-    if (!chatInput.trim()) return
-    setChat((m) => [...m, { role: 'user', content: chatInput }])
-    setBusy(true)
-    wsRef.current?.send(JSON.stringify({ type: 'skill_instruction', skill_id: skillId, instruction: chatInput }))
-    setChatInput('')
   }
 
   const respond = (choice: string) => {
@@ -240,7 +224,10 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
             ) : (
               <textarea
                 value={fileContent}
-                onChange={(e) => setFileContent(e.target.value)}
+                onChange={(e) => {
+                  setFileContent(e.target.value)
+                  dirtyRef.current = true
+                }}
                 spellCheck={false}
                 style={{
                   flex: 1,
@@ -262,36 +249,33 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
           {/* 下方 LLM 交互调优 */}
           <div style={{ flex: 1, borderTop: '1px solid rgba(128,128,128,0.12)', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
             <div style={{ flex: 1, overflowY: 'auto', padding: 12, minHeight: 0 }}>
-              {chat.map((m, i) => {
-                const isLastAssistant = m.role === 'assistant' && i === chat.length - 1
-                return (
-                  <div key={i} style={{ marginBottom: 10 }}>
-                    {isLastAssistant && currentTool && (
-                      <div style={{ fontSize: 12, color: token.colorPrimary, marginBottom: 6 }}>
-                        ⚙ 正在执行：{currentTool}
-                      </div>
-                    )}
-                    {m.role === 'user' && (
-                      <div style={{ textAlign: 'right', marginBottom: 6 }}>
-                        <span style={{ display: 'inline-block', padding: '6px 12px', borderRadius: 10, background: '#6366f1', color: '#fff', whiteSpace: 'pre-wrap', maxWidth: '80%', textAlign: 'left' }}>
-                          {m.content}
-                        </span>
-                      </div>
-                    )}
-                    {m.role === 'assistant' && (
-                      <div style={{ lineHeight: 1.7 }}>
-                        <ReactMarkdown>{m.content}</ReactMarkdown>
-                      </div>
-                    )}
-                    {m.role === 'error' && <div style={{ color: '#ff4d4f', whiteSpace: 'pre-wrap' }}>错误：{m.content}</div>}
+              {turns.map((turn, i) => (
+                <div key={i} style={{ marginBottom: 10 }}>
+                  <div style={{ textAlign: 'right', marginBottom: 6 }}>
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        padding: '6px 12px',
+                        borderRadius: 10,
+                        background: '#6366f1',
+                        color: '#fff',
+                        whiteSpace: 'pre-wrap',
+                        maxWidth: '80%',
+                        textAlign: 'left',
+                      }}
+                    >
+                      {turn.user}
+                    </span>
                   </div>
-                )
-              })}
+                  <ReActTimeline timeline={turn.timeline} />
+                </div>
+              ))}
             </div>
-            <div style={{ padding: 10, display: 'flex', gap: 8 }}>
-              <Input value={chatInput} onChange={(e) => setChatInput(e.target.value)} onPressEnter={send} placeholder="和 LLM 交互调优 skill 文件" disabled={busy} />
-              <Button type="primary" icon={<SendOutlined />} onClick={send} disabled={busy} />
-            </div>
+            <ChatInput busy={busy} onSend={(text) => {
+              start(text)
+              setBusy(true)
+              wsRef.current?.send(JSON.stringify({ type: 'skill_instruction', skill_id: skillId, instruction: text }))
+            }} />
           </div>
         </div>
       </div>
@@ -310,6 +294,22 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
       >
         <p style={{ whiteSpace: 'pre-wrap' }}>{confirmReq?.description}</p>
       </Modal>
+    </div>
+  )
+}
+
+/** 调优交互输入框（受控） */
+function ChatInput({ busy, onSend }: { busy: boolean; onSend: (text: string) => void }) {
+  const [value, setValue] = useState('')
+  const send = () => {
+    if (!value.trim()) return
+    onSend(value)
+    setValue('')
+  }
+  return (
+    <div style={{ padding: 10, display: 'flex', gap: 8 }}>
+      <Input value={value} onChange={(e) => setValue(e.target.value)} onPressEnter={send} placeholder="和 LLM 交互调优 skill 文件" disabled={busy} />
+      <Button type="primary" icon={<SendOutlined />} onClick={send} disabled={busy} />
     </div>
   )
 }
