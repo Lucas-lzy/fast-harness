@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 
 from backend.agent.agent_loop import AgentLoop
+from backend.agent.events import EventSink
 from backend.agent.model_router import ModelRouter
 from backend.agent.tool_executor import ConfirmCallback, ToolExecutor
 from backend.models.skill import Skill
@@ -26,6 +27,7 @@ class SkillAgent:
         confirm: ConfirmCallback,
         persist_dir: PersistDirCallback | None,
         venv_manager: DynamicVenvManager,
+        sink: EventSink | None = None,
     ) -> None:
         """初始化 skill agent。
 
@@ -37,6 +39,7 @@ class SkillAgent:
             confirm: 确认回调。
             persist_dir: 永久授权回调。
             venv_manager: 动态 venv 管理器。
+            sink: 时间线事件汇聚点。
         """
         env_lines = [f"工作空间：{workspace}"]
         if authorized_dirs:
@@ -45,6 +48,7 @@ class SkillAgent:
         self._model_router = model_router
         registry = build_basic_tools(workspace, venv_manager)
         self._executor = ToolExecutor(registry, workspace, authorized_dirs, confirm, persist_dir)
+        self._sink = sink
 
     async def run(self, task: str, materials: str = "") -> str:
         """执行 skill 任务，返回结果文本。"""
@@ -56,7 +60,9 @@ class SkillAgent:
 
         async def on_token(token: str) -> None:
             parts.append(token)
+            if self._sink:
+                await self._sink.send({"type": "token", "content": token})
 
         loop = AgentLoop(self._model_router, self._executor, "pro")
-        await loop.run(self._system, conversation, on_token)
+        await loop.run(self._system, conversation, on_token, on_event=self._sink.send if self._sink else None)
         return "".join(parts)

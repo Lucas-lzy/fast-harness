@@ -1,22 +1,29 @@
 """Agent 执行循环（ReAct：LLM 调用 → 工具调用 → 观察 → 循环）。
 
 lead agent 与 sub agent 共用本循环；delegate 工具调用会并行执行。
+循环每迭代一轮即一次 ReAct 轮次，向前端发 round_start / action / observation 事件。
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
+import time
 from collections.abc import Awaitable, Callable
 
+from backend.agent.events import action_scope
 from backend.agent.llm import LLMClient
 from backend.agent.model_router import ModelRouter
 from backend.agent.tool_executor import ToolExecutor
 
 # token 回调
 TokenCallback = Callable[[str], Awaitable[None]]
-# 工具调用回调（用于通知前端）：(工具名, 参数)
-ToolCallCallback = Callable[[str, dict], Awaitable[None]]
+# 时间线事件回调（接收含 "type" 的事件 dict）
+EventCallback = Callable[[dict], Awaitable[None]]
+
+# observation 摘要长度（前端 [▸ 原始] 展开全文）
+_SUMMARY_LEN = 500
+# observation raw 上限，避免超大 WS 帧
+_RAW_LEN = 10000
 
 
 class AgentLoop:
@@ -45,38 +52,48 @@ class AgentLoop:
         system_prompt: str,
         conversation: list[dict],
         on_token: TokenCallback,
-        on_tool_call: ToolCallCallback | None = None,
+        on_event: EventCallback | None = None,
     ) -> None:
-        """执行一轮对话。
+        """执行一轮对话（ReAct 循环）。
 
         参数:
             system_prompt: 系统提示词。
             conversation: 完整对话（不含 system），会被就地追加工具调用与结果。
-            on_token: 文本增量回调。
-            on_tool_call: 工具调用回调（可选）。
+            on_token: 文本增量回调（流式推送 Thought）。
+            on_event: 时间线事件回调（round_start/action/observation/repeat_detected）。
         """
         base_url, api_key, model = self._model_router.resolve(self._tier)
         llm = LLMClient(base_url, api_key)
         tools = self._executor.tool_formats()
 
+        round_index = 0
+        # (name, args_json) -> 首次出现的轮次，用于重复调用检测
+        seen_calls: dict[tuple[str, str], int] = {}
+
         while True:
+            round_index += 1
+            if on_event:
+                await on_event({"type": "round_start", "index": round_index})
+
             messages = [{"role": "system", "content": system_prompt}, *conversation]
             resp = await llm.chat(model, messages, tools=tools, on_token=on_token)
             if not resp["tool_calls"]:
-                return  # 纯文本答复，已流式输出
+                return  # 纯文本答复，已流式输出（收敛）
 
             conversation.append({
                 "role": "assistant",
                 "content": resp["content"] or None,
                 "tool_calls": resp["tool_calls"],
             })
-            await self._execute_tool_calls(resp["tool_calls"], conversation, on_tool_call)
+            await self._execute_tool_calls(resp["tool_calls"], conversation, round_index, seen_calls, on_event)
 
     async def _execute_tool_calls(
         self,
         tool_calls: list[dict],
         conversation: list[dict],
-        on_tool_call: ToolCallCallback | None,
+        round_index: int,
+        seen_calls: dict[tuple[str, str], int],
+        on_event: EventCallback | None,
     ) -> None:
         """执行一批工具调用：delegate 并行、其余顺序；结果按原顺序追加到 conversation。"""
         delegate_indices = [i for i, tc in enumerate(tool_calls) if tc["function"]["name"] == "delegate"]
@@ -85,9 +102,41 @@ class AgentLoop:
         async def run_one(tc: dict) -> str:
             name = tc["function"]["name"]
             args = self._parse_args(tc)
-            if on_tool_call:
-                await on_tool_call(name, args)
-            return await self._executor.execute(name, args)
+            action_id = tc.get("id", "")
+            if on_event:
+                await on_event({"type": "action", "round": round_index, "id": action_id, "name": name, "args": args})
+
+            # 重复调用检测：与更早轮次相同调用
+            sig = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+            if sig in seen_calls and seen_calls[sig] != round_index and on_event:
+                await on_event({
+                    "type": "repeat_detected", "round": round_index,
+                    "action_id": action_id, "previous_round": seen_calls[sig],
+                })
+            seen_calls[sig] = round_index
+
+            start = time.monotonic()
+            async with action_scope(action_id):
+                try:
+                    result = await self._executor.execute(name, args)
+                    is_error = False
+                except Exception as exc:  # noqa: BLE001 - 工具异常作为错误观察回传，循环继续
+                    result = f"工具执行出错：{exc}"
+                    is_error = True
+            duration_ms = int((time.monotonic() - start) * 1000)
+
+            if on_event:
+                await on_event({
+                    "type": "observation",
+                    "round": round_index,
+                    "action_id": action_id,
+                    "name": name,
+                    "summary": result[:_SUMMARY_LEN],
+                    "raw": result[:_RAW_LEN],
+                    "is_error": is_error,
+                    "duration_ms": duration_ms,
+                })
+            return result
 
         # delegate 并行执行
         if delegate_indices:

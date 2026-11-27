@@ -9,6 +9,7 @@ from uuid import uuid4
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from backend.agent.agent_loop import AgentLoop
+from backend.agent.events import EventSink
 from backend.agent.model_router import ModelRouter
 from backend.agent.tool_executor import ToolExecutor
 from backend.app.services.model_group_service import ModelGroupService
@@ -26,6 +27,9 @@ _venv_manager = DynamicVenvManager()
 async def ws_skill_debug(websocket: WebSocket) -> None:
     """skill 调试：顺序跑 skill agent，流式回传 token / tool_call。"""
     await websocket.accept()
+
+    # 时间线事件汇聚点
+    sink = EventSink(websocket.send_json)
 
     skill_service = SkillService()
     model_router = ModelRouter(ModelGroupService())
@@ -99,13 +103,10 @@ async def ws_skill_debug(websocket: WebSocket) -> None:
 
             async def on_token(token: str) -> None:
                 reply_parts.append(token)
-                await websocket.send_json({"type": "token", "content": token})
-
-            async def on_tool_call(name: str, args: dict) -> None:
-                await websocket.send_json({"type": "tool_call", "name": name, "args": args})
+                await sink.send({"type": "token", "content": token})
 
             try:
-                await loop.run(system, conversation, on_token, on_tool_call)
+                await loop.run(system, conversation, on_token, on_event=sink.send)
                 conversation.append({"role": "assistant", "content": "".join(reply_parts)})
                 await websocket.send_json({"type": "done"})
             except Exception as exc:  # noqa: BLE001

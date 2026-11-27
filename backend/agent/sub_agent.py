@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 
 from backend.agent.agent_loop import AgentLoop
 from backend.agent.context import ContextAssembler
+from backend.agent.events import EventSink
 from backend.agent.model_router import ModelRouter
 from backend.agent.skill_agent import SkillAgent
 from backend.agent.tool_executor import ConfirmCallback, ToolExecutor
@@ -33,6 +34,7 @@ class SubAgent:
         persist_dir: PersistDirCallback | None,
         registry: ToolRegistry,
         tier: str = "pro",
+        sink: EventSink | None = None,
     ) -> None:
         """初始化 sub agent。
 
@@ -45,11 +47,13 @@ class SubAgent:
             persist_dir: 永久授权回调。
             registry: 该 sub agent 的工具集。
             tier: 模型档位。
+            sink: 时间线事件汇聚点（向前端上抛内部轮次）。
         """
         self._system = ContextAssembler.build_sub_system(agent_type, workspace, authorized_dirs)
         self._model_router = model_router
         self._tier = tier
         self._executor = ToolExecutor(registry, workspace, authorized_dirs, confirm, persist_dir)
+        self._sink = sink
 
     async def run(self, task: str, materials: str = "") -> str:
         """执行任务，返回最终结果文本。"""
@@ -61,9 +65,11 @@ class SubAgent:
 
         async def on_token(token: str) -> None:
             parts.append(token)
+            if self._sink:
+                await self._sink.send({"type": "token", "content": token})
 
         loop = AgentLoop(self._model_router, self._executor, self._tier)
-        await loop.run(self._system, conversation, on_token)
+        await loop.run(self._system, conversation, on_token, on_event=self._sink.send if self._sink else None)
         return "".join(parts)
 
 
@@ -79,6 +85,7 @@ class BrowserSubAgent:
         persist_dir: PersistDirCallback | None,
         storage_state_path: str | None,
         headless: bool = True,
+        sink: EventSink | None = None,
     ) -> None:
         """初始化浏览器 sub agent。
 
@@ -90,6 +97,7 @@ class BrowserSubAgent:
             persist_dir: 永久授权回调。
             storage_state_path: 登录态持久化文件路径。
             headless: 是否无头运行。
+            sink: 时间线事件汇聚点。
         """
         self._workspace = workspace
         self._authorized_dirs = authorized_dirs
@@ -98,6 +106,7 @@ class BrowserSubAgent:
         self._persist_dir = persist_dir
         self._storage_state_path = storage_state_path
         self._headless = headless
+        self._sink = sink
 
     async def run(self, task: str, materials: str = "") -> str:
         """执行浏览器任务，返回最终结果文本。"""
@@ -114,10 +123,12 @@ class BrowserSubAgent:
 
         async def on_token(token: str) -> None:
             parts.append(token)
+            if self._sink:
+                await self._sink.send({"type": "token", "content": token})
 
         loop = AgentLoop(self._model_router, executor, "pro")
         try:
-            await loop.run(system, conversation, on_token)
+            await loop.run(system, conversation, on_token, on_event=self._sink.send if self._sink else None)
             return "".join(parts)
         finally:
             await manager.save_auth()
@@ -147,6 +158,7 @@ class SubAgentFactory:
         browser_headless: bool = True,
         mcp_tools: list | None = None,
         skill_service: SkillService | None = None,
+        sink: EventSink | None = None,
     ) -> None:
         """初始化工厂。
 
@@ -159,6 +171,7 @@ class SubAgentFactory:
             browser_headless: 浏览器是否无头。
             mcp_tools: 注入通用 agent 的 MCP 工具列表。
             skill_service: skill 服务（用于 skill agent）。
+            sink: 时间线事件汇聚点（透传给 sub agent）。
         """
         self._model_router = model_router
         self._venv_manager = venv_manager
@@ -168,6 +181,7 @@ class SubAgentFactory:
         self._browser_headless = browser_headless
         self._mcp_tools = mcp_tools or []
         self._skill_service = skill_service
+        self._sink = sink
 
     def create(self, agent_type: str, workspace: str, authorized_dirs: list[str], skill: str | None = None):
         """创建 sub agent；未实现的类型返回 stub。"""
@@ -175,6 +189,7 @@ class SubAgentFactory:
             return BrowserSubAgent(
                 workspace, authorized_dirs, self._model_router, self._confirm,
                 self._persist_dir, self._browser_storage_path, self._browser_headless,
+                sink=self._sink,
             )
         if agent_type == "skill":
             if self._skill_service is None or skill is None:
@@ -185,6 +200,7 @@ class SubAgentFactory:
             return SkillAgent(
                 skill_obj, workspace, authorized_dirs, self._model_router,
                 self._confirm, self._persist_dir, self._venv_manager,
+                sink=self._sink,
             )
         if agent_type in ("code", "general"):
             registry = build_basic_tools(workspace, self._venv_manager)
@@ -195,5 +211,6 @@ class SubAgentFactory:
             return SubAgent(
                 agent_type, workspace, authorized_dirs, self._model_router,
                 self._confirm, self._persist_dir, registry,
+                sink=self._sink,
             )
         return _StubSubAgent(agent_type)

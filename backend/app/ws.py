@@ -16,6 +16,7 @@ from backend.agent.agent_loop import AgentLoop
 from backend.agent.ask_tool import AskTool
 from backend.agent.context import ContextAssembler
 from backend.agent.delegator import DelegateTool
+from backend.agent.events import EventSink
 from backend.agent.memory_analyzer import MemoryAnalyzer
 from backend.agent.model_router import ModelRouter
 from backend.agent.sub_agent import SubAgentFactory
@@ -42,6 +43,9 @@ _SUB_AGENT_LIMIT = 10
 async def ws_chat(websocket: WebSocket) -> None:
     """处理一次对话连接：顺序跑 lead agent loop，支持确认/反问/委派。"""
     await websocket.accept()
+
+    # 时间线事件汇聚点：主 loop 与 sub agent 共用，统一向前端广播
+    sink = EventSink(websocket.send_json)
 
     lead_service = LeadAgentService()
     skill_service = SkillService()
@@ -109,7 +113,7 @@ async def ws_chat(websocket: WebSocket) -> None:
             browser_storage = str(default_data_dir() / "browser" / agent.id / "storage_state.json")
             factory = SubAgentFactory(
                 model_router, _venv_manager, confirm, persist_dir, browser_storage,
-                skill_service=skill_service,
+                skill_service=skill_service, sink=sink,
             )
             registry = build_basic_tools(agent.workspace, _venv_manager)
             registry.add(SearchTool())
@@ -136,13 +140,10 @@ async def ws_chat(websocket: WebSocket) -> None:
 
             async def on_token(token: str) -> None:
                 reply_parts.append(token)
-                await websocket.send_json({"type": "token", "content": token})
-
-            async def on_tool_call(name: str, args: dict) -> None:
-                await websocket.send_json({"type": "tool_call", "name": name, "args": args})
+                await sink.send({"type": "token", "content": token})
 
             try:
-                await loop.run(lead_system, conversation, on_token, on_tool_call)
+                await loop.run(lead_system, conversation, on_token, on_event=sink.send)
                 final = "".join(reply_parts)
                 conversation.append({"role": "assistant", "content": final})
                 # 会话落盘
