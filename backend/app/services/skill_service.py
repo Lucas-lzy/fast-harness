@@ -171,9 +171,11 @@ class SkillService:
         """删除 skill（含目录）。"""
         if self.get(skill_id) is None:
             return
+        # 先解析出资源包目录，再删行；否则删行后 _skill_dir 读不到 scripts_dir，会退化为 skills/<id> 而漏删真实目录
+        skill_dir = self._skill_dir(skill_id)
         with self.storage.connection() as conn:
             conn.execute("DELETE FROM skills WHERE id = ?", (skill_id,))
-        shutil.rmtree(self._skill_dir(skill_id), ignore_errors=True)
+        shutil.rmtree(skill_dir, ignore_errors=True)
 
     def list_for_lead(self, lead_agent_id: str) -> list[Skill]:
         """返回对某 lead agent 授权的 skill（enabled 且授权含该 lead，或默认授权全部）。"""
