@@ -163,25 +163,14 @@ body {
 }
 
 /* ===== skill 详情页目录树：紧凑 + 文件名省略 ===== */
-.skill-tree .ant-tree-switcher {
-  width: 16px;
-  line-height: 24px;
-  text-align: center;
+.skill-tree .ant-tree-treenode {
+  width: 100%;
 }
 .skill-tree .ant-tree-indent-unit {
   width: 14px;
 }
-.skill-tree .ant-tree-iconEle {
-  margin-right: 2px;
-}
 .skill-tree .ant-tree-node-content-wrapper {
-  min-width: 0;
-  overflow: hidden;
-}
-.skill-tree .ant-tree-title {
   flex: 1;
   min-width: 0;
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }

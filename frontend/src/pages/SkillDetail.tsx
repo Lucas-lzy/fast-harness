@@ -231,6 +231,12 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
             selectedKeys={[selectedPath]}
             onSelect={(keys) => keys[0] && select(String(keys[0]))}
             icon={(props) => (props.isLeaf ? fileIcon(String(props.title)) : props.expanded ? <FolderOpenOutlined /> : <FolderOutlined />)}
+            styles={{
+              item: { lineHeight: '22px' },
+              itemSwitcher: { width: 14, margin: 0, lineHeight: '22px', textAlign: 'center' },
+              itemIcon: { margin: '0 4px 0 0', display: 'inline-flex', alignItems: 'center' },
+              itemTitle: { flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+            }}
           />
         </div>
 
