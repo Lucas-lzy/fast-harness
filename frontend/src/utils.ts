@@ -39,3 +39,22 @@ export function isSupportedFile(path: string): boolean {
   const ext = path.split('.').pop()?.toLowerCase() ?? ''
   return SUPPORTED_EXTS.includes(ext)
 }
+
+/** 取文件扩展名（小写） */
+export function extOf(path: string): string {
+  return path.split('.').pop()?.toLowerCase() ?? ''
+}
+
+/** 是否为 markdown 文件 */
+export function isMarkdown(path: string): boolean {
+  return extOf(path) === 'md'
+}
+
+/** 判断颜色是否偏暗（用于深浅主题自适应） */
+export function isDarkColor(hex: string): boolean {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  if (!m) return false
+  const n = parseInt(m[1], 16)
+  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
+  return lum < 0.5
+}

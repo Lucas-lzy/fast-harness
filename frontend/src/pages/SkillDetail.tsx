@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
-import { Button, Input, Modal, Tree, message, theme } from 'antd'
+import { Button, Input, Modal, Segmented, Tree, message, theme } from 'antd'
 import {
   ArrowLeftOutlined,
   BugOutlined,
@@ -15,8 +15,10 @@ import type { DataNode } from 'antd/es/tree'
 import type { ReactNode } from 'react'
 import { api } from '../api'
 import type { Skill } from '../api'
+import CodeEditor from '../components/CodeEditor'
+import Markdown from '../components/Markdown'
 import ReActTimeline, { useTimelineChat } from '../components/ReActTimeline'
-import { isSupportedFile, SUPPORTED_EXTS } from '../utils'
+import { extOf, isMarkdown, isSupportedFile, SUPPORTED_EXTS } from '../utils'
 
 interface Props {
   skillId: string
@@ -99,6 +101,8 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
   // 保存状态（自动保存）
   const [saveState, setSaveState] = useState<'clean' | 'dirty' | 'saving'>('clean')
   const saveTimerRef = useRef<number | null>(null)
+  // md 文件：源码 / 渲染 视图切换
+  const [mdMode, setMdMode] = useState<'source' | 'render'>('source')
 
   const entryMap = useMemo(() => new Map(entries.map((e) => [e.path, e.is_dir])), [entries])
   const treeData = useMemo(() => buildTree(entries), [entries])
@@ -280,13 +284,26 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
           {/* 文件内容 */}
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
-            <div style={{ padding: '8px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(128,128,128,0.08)' }}>
+            <div style={{ padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 12, borderBottom: '1px solid rgba(128,128,128,0.08)' }}>
               <span style={{ fontSize: 12, opacity: 0.55 }}>{selectedPath}</span>
-              {!selectedIsDir && !unsupported && (
-                <span style={{ fontSize: 12, color: saveState === 'clean' ? token.colorSuccess : token.colorTextTertiary }}>
-                  {saveState === 'clean' ? '已保存' : saveState === 'saving' ? '保存中…' : '未保存'}
-                </span>
-              )}
+              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+                {!selectedIsDir && !unsupported && isMarkdown(selectedPath) && (
+                  <Segmented
+                    size="small"
+                    value={mdMode}
+                    onChange={(v) => setMdMode(v as 'source' | 'render')}
+                    options={[
+                      { label: '源码', value: 'source' },
+                      { label: '渲染', value: 'render' },
+                    ]}
+                  />
+                )}
+                {!selectedIsDir && !unsupported && (
+                  <span style={{ fontSize: 12, color: saveState === 'clean' ? token.colorSuccess : token.colorTextTertiary }}>
+                    {saveState === 'clean' ? '已保存' : saveState === 'saving' ? '保存中…' : '未保存'}
+                  </span>
+                )}
+              </div>
             </div>
             {selectedIsDir ? (
               <div style={{ padding: 40, textAlign: 'center', opacity: 0.45 }}>目录</div>
@@ -296,29 +313,32 @@ export default function SkillDetail({ skillId, onBack, onDebug }: Props) {
                 <div style={{ fontSize: 12, opacity: 0.45 }}>支持类型：{SUPPORTED_EXTS.join('、')}</div>
               </div>
             ) : (
-              <textarea
-                value={fileContent}
-                onChange={(e) => {
-                  setFileContent(e.target.value)
-                  scheduleSave()
-                }}
-                spellCheck={false}
+              <div
                 style={{
                   flex: 1,
                   minHeight: 0,
                   margin: 12,
                   border: `1px solid ${token.colorBorderSecondary}`,
-                  outline: 'none',
-                  resize: 'none',
                   borderRadius: 10,
-                  fontFamily: 'Consolas, "Courier New", monospace',
-                  fontSize: 13,
-                  lineHeight: 1.6,
-                  padding: 12,
-                  background: token.colorBgContainer,
-                  color: token.colorText,
+                  overflow: 'hidden',
+                  display: 'flex',
                 }}
-              />
+              >
+                {isMarkdown(selectedPath) && mdMode === 'render' ? (
+                  <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
+                    <Markdown>{fileContent}</Markdown>
+                  </div>
+                ) : (
+                  <CodeEditor
+                    value={fileContent}
+                    language={extOf(selectedPath)}
+                    onChange={(v) => {
+                      setFileContent(v)
+                      scheduleSave()
+                    }}
+                  />
+                )}
+              </div>
             )}
           </div>
 

@@ -5,15 +5,7 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
-
-/** 颜色亮度判断（用于 mermaid 深浅主题） */
-function isDarkColor(hex: string): boolean {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
-  if (!m) return false
-  const n = parseInt(m[1], 16)
-  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
-  return lum < 0.5
-}
+import { isDarkColor } from '../utils'
 
 /** Mermaid 图表：按需动态加载 mermaid，渲染为 SVG */
 function Mermaid({ code }: { code: string }) {
