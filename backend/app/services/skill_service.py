@@ -238,13 +238,21 @@ class SkillService:
         entries.sort(key=lambda e: (not e["is_dir"], e["path"]))
         return entries
 
+    def _resolve_within(self, skill_id: str, path: str) -> Path:
+        """把相对路径解析到 skill 目录内，越界（../ 逃逸）时抛 ValueError。"""
+        skill_dir = self._skill_dir(skill_id).resolve()
+        file_path = (skill_dir / path).resolve()
+        if not file_path.is_relative_to(skill_dir):
+            raise ValueError("路径越界")
+        return file_path
+
     def read_file(self, skill_id: str, path: str) -> str:
-        """读取 skill 目录下的一个文本文件。"""
-        file_path = self._skill_dir(skill_id) / path
+        """读取 skill 目录下的一个文本文件（拒绝越界路径）。"""
+        file_path = self._resolve_within(skill_id, path)
         return file_path.read_text(encoding="utf-8", errors="replace")
 
     def write_file(self, skill_id: str, path: str, content: str) -> None:
-        """写入 skill 目录下的一个文件（含路径创建）。"""
-        file_path = self._skill_dir(skill_id) / path
+        """写入 skill 目录下的一个文件（拒绝越界路径）。"""
+        file_path = self._resolve_within(skill_id, path)
         file_path.parent.mkdir(parents=True, exist_ok=True)
         file_path.write_text(content, encoding="utf-8")

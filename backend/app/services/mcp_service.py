@@ -61,7 +61,7 @@ class MCPService:
         return c
 
     def create(self, server: MCPServer) -> MCPServer:
-        """创建 MCP server（api_key 加密入库）。"""
+        """创建 MCP server（api_key 加密入库，返回脱敏后的实体）。"""
         server.id = uuid.uuid4().hex
         now = _now()
         with self.storage.connection() as conn:
@@ -70,7 +70,8 @@ class MCPService:
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (server.id, server.name, server.transport, json.dumps(self._encrypt_config(server.config)), int(server.enabled), now, now),
             )
-        return server
+        # 重新读取并脱敏，避免把明文 api_key 回传给调用方
+        return self.get(server.id) or server
 
     def list(self) -> list[MCPServer]:
         """列出全部 MCP server（api_key 脱敏）。"""

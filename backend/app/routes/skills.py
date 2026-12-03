@@ -45,7 +45,10 @@ def import_skill(payload: dict) -> Skill:
     package_dir = payload.get("package_dir", "")
     if not package_dir:
         raise HTTPException(status_code=400, detail="缺少 package_dir")
-    return SkillService().import_skill(package_dir)
+    try:
+        return SkillService().import_skill(package_dir)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/{skill_id}")
@@ -101,6 +104,8 @@ def read_file(skill_id: str, path: str) -> dict:
         return {"content": SkillService().read_file(skill_id, path)}
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="文件不存在")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception:  # noqa: BLE001
         raise HTTPException(status_code=400, detail="无法读取该文件（可能不是文本文件）")
 
@@ -110,5 +115,8 @@ def write_file(skill_id: str, payload: dict) -> dict:
     """写入 skill 目录下的一个文件。payload: {path, content}"""
     if SkillService().get(skill_id) is None:
         raise HTTPException(status_code=404, detail="skill 不存在")
-    SkillService().write_file(skill_id, payload.get("path", ""), payload.get("content", ""))
+    try:
+        SkillService().write_file(skill_id, payload.get("path", ""), payload.get("content", ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return {"ok": True}
