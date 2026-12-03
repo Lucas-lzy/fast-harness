@@ -35,8 +35,10 @@ class LeadAgent(BaseModel):
     model_group_id: str = ""
     enabled_skill_ids: list[str] = Field(default_factory=list)
     authorized_mcp_tools: list[str] = Field(default_factory=list)
+    is_builtin: bool = False
     # 配置文件内容（读写文件，不入库）
     agent_md: str = ""
     soul_md: str = ""
     profile_md: str = ""
     memory_md: str = ""
+    updated_at: str = ""

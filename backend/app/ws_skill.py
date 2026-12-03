@@ -39,11 +39,15 @@ async def ws_skill_debug(websocket: WebSocket) -> None:
     pending_ask: dict[str, asyncio.Future] = {}
     user_queue: asyncio.Queue = asyncio.Queue()
 
-    async def confirm(kind: str, description: str, options: list[str]) -> str:
+    async def confirm(kind: str, description: str, options: list[str], detail: dict | None = None) -> str:
         cid = uuid4().hex
         fut = asyncio.get_running_loop().create_future()
         pending[cid] = fut
-        await websocket.send_json({"type": "confirm_request", "id": cid, "kind": kind, "description": description, "options": options})
+        await websocket.send_json({
+            "type": "confirm_request", "id": cid, "kind": kind,
+            "title": "路径越界确认" if kind == "path_outside" else "高风险操作确认",
+            "description": description, "options": options, "detail": detail or {},
+        })
         try:
             return await fut
         finally:

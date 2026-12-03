@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
 
@@ -56,7 +57,7 @@ def test_skill_import(storage, tmp_path):
     s = svc.import_skill(str(pkg))
     assert s.name == "imp"
     assert s.instructions == "你是导入的 skill"
-    assert (tmp_path / "skills" / s.id / "scripts" / "run.py").exists()
+    assert (Path(svc.get(s.id).scripts_dir) / "scripts" / "run.py").exists()
 
 
 def _require_model():
@@ -78,7 +79,7 @@ def test_skill_agent_e2e(tmp_path, venv_manager):
         router = ModelRouter(ModelGroupService())
         sem = asyncio.Semaphore(10)
 
-        async def confirm(kind, desc, opts):
+        async def confirm(kind, desc, opts, detail=None):
             return "allow_once"
 
         async def persist(p):

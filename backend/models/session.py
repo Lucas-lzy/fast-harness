@@ -21,3 +21,4 @@ class Session(BaseModel):
     title: str = ""
     messages: list[dict] = Field(default_factory=list)
     status: str = "active"
+    updated_at: str = ""

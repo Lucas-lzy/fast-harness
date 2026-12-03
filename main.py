@@ -13,6 +13,7 @@ import uvicorn
 import webview
 
 from backend.app.server import app
+from backend.app.services.lead_agent_service import LeadAgentService
 from backend.infra.storage import Storage
 
 # 后端默认监听端口
@@ -29,8 +30,9 @@ def _start_api(port: int) -> None:
 
 
 def _init_storage() -> None:
-    """初始化 SQLite：建库建表（幂等）。"""
+    """初始化 SQLite：建库建表（幂等）+ 确保内置 lead agent 存在。"""
     Storage().init_schema()
+    LeadAgentService().ensure_builtin()
 
 
 def main() -> None:
@@ -49,6 +51,7 @@ def main() -> None:
         url=f"http://127.0.0.1:{port}",
         width=1200,
         height=800,
+        text_select=True,
     )
     webview.start()
 

@@ -35,6 +35,7 @@ class Storage:
         model_group_id       TEXT,                  -- 关联 model_groups.id
         enabled_skill_ids    TEXT DEFAULT '[]',     -- JSON 数组：授权使用的 skill
         authorized_mcp_tools TEXT DEFAULT '[]',     -- JSON 数组：授权使用的 MCP 工具名
+        is_builtin           INTEGER DEFAULT 0,     -- 是否内置（内置不可删除，仅授权目录/技能/工具可改）
         created_at           TEXT,
         updated_at           TEXT
     );
@@ -115,6 +116,8 @@ class Storage:
                 conn.execute("ALTER TABLE lead_agents ADD COLUMN description TEXT DEFAULT ''")
             if "authorized_mcp_tools" not in cols:
                 conn.execute("ALTER TABLE lead_agents ADD COLUMN authorized_mcp_tools TEXT DEFAULT '[]'")
+            if "is_builtin" not in cols:
+                conn.execute("ALTER TABLE lead_agents ADD COLUMN is_builtin INTEGER DEFAULT 0")
             conn.commit()
         finally:
             conn.close()

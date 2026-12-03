@@ -45,7 +45,7 @@ def test_mcp_general_agent(tmp_path, venv_manager):
             router = ModelRouter(ModelGroupService())
             sem = asyncio.Semaphore(10)
 
-            async def confirm(kind, desc, opts):
+            async def confirm(kind, desc, opts, detail=None):
                 return "allow_once"
 
             async def persist(p):

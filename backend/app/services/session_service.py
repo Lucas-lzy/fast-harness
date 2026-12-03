@@ -33,6 +33,7 @@ class SessionService:
             title=row["title"],
             messages=json.loads(row["messages"] or "[]"),
             status=row["status"],
+            updated_at=row["updated_at"] or "",
         )
 
     def create(self, lead_agent_id: str, title: str = "新会话") -> Session:
@@ -79,6 +80,12 @@ class SessionService:
                     "UPDATE sessions SET messages = ?, updated_at = ? WHERE id = ?",
                     (json.dumps(messages, ensure_ascii=False), now, session_id),
                 )
+
+    def set_title(self, session_id: str, title: str) -> None:
+        """设置会话标题。"""
+        now = _now()
+        with self.storage.connection() as conn:
+            conn.execute("UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?", (title, now, session_id))
 
     def delete(self, session_id: str) -> None:
         """删除会话。"""

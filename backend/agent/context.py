@@ -10,7 +10,8 @@ _LEAD_CAPABILITIES = (
     "- 规划（plan）：遇到复杂长任务时，可拆解为多个小任务。\n"
     "- 委派：用 delegate 工具把子任务交给合适的 sub agent 并行执行，并汇总结果。\n"
     "  可用 sub agent：code（编码任务）、general（通用任务）。\n"
-    "- 反问：用 ask 工具向用户澄清疑问（给出选项与推荐）。"
+    "- 反问：用 ask 工具向用户澄清疑问（给出选项与推荐）。\n"
+    "- 文件读写：读文件、写文件（含 word/pdf/excel/ppt 文档）都用 file 工具，不要用 python 代码直接读写文件。"
 )
 
 # sub agent 类型 -> 角色定位描述

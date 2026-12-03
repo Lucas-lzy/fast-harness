@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 
+import backend.agent.agent_loop as agent_loop_mod
 from backend.agent.agent_loop import AgentLoop
 from backend.agent.context import ContextAssembler
 from backend.agent.sub_agent import SubAgentFactory
@@ -22,7 +23,7 @@ def test_context_lead_and_sub():
 
 
 def test_sub_agent_stub():
-    async def confirm(kind, desc, opts):
+    async def confirm(kind, desc, opts, detail=None):
         return "deny"
 
     async def persist(p):
@@ -62,7 +63,7 @@ def test_agent_loop_parallel_delegate():
         ]
         conv = []
         start = time.monotonic()
-        await loop._execute_tool_calls(tool_calls, conv, None)
+        await loop._execute_tool_calls(tool_calls, conv, 1, {}, None)
         elapsed = time.monotonic() - start
         assert len(ex.calls) == 2
         assert elapsed < 0.09, f"两个 delegate 应并行（耗时 {elapsed:.3f}s）"
@@ -70,3 +71,44 @@ def test_agent_loop_parallel_delegate():
         assert [m["tool_call_id"] for m in conv] == ["1", "2"]
 
     asyncio.run(run())
+
+
+def test_agent_loop_max_rounds(monkeypatch):
+    """LLM 持续返回工具调用时，达到 max_rounds 应中止，而不是无限循环。"""
+
+    class FakeLLM:
+        def __init__(self, base_url, api_key):
+            pass
+
+        async def chat(self, model, messages, tools=None, on_token=None):
+            return {
+                "content": "",
+                "tool_calls": [{"id": "1", "type": "function", "function": {"name": "python", "arguments": "{}"}}],
+            }
+
+    monkeypatch.setattr(agent_loop_mod, "LLMClient", FakeLLM)
+
+    class FakeRouter:
+        def resolve(self, tier):
+            return ("http://x", "k", "m")
+
+    class FakeExecutor:
+        def tool_formats(self):
+            return []
+
+        async def execute(self, name, args):
+            return "ok"
+
+    async def run():
+        loop = AgentLoop(FakeRouter(), FakeExecutor(), max_rounds=3)
+        conv = []
+        parts = []
+        async def on_token(t):
+            parts.append(t)
+        await loop.run("sys", conv, on_token)
+        return conv, "".join(parts)
+
+    conv, text = asyncio.run(run())
+    # 3 轮：每轮 1 条 assistant + 1 条 tool = 6 条
+    assert len(conv) == 6
+    assert "最大执行轮次" in text

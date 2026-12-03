@@ -6,6 +6,7 @@ lead agent 与 sub agent 共用本循环；delegate 工具调用会并行执行�
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections.abc import Awaitable, Callable
@@ -24,6 +25,10 @@ EventCallback = Callable[[dict], Awaitable[None]]
 _SUMMARY_LEN = 500
 # observation raw 上限，避免超大 WS 帧
 _RAW_LEN = 10000
+# 单次 run 的最大 ReAct 轮次（防 LLM 死循环无限烧 token）
+_MAX_ROUNDS = 50
+# 工具结果注入 LLM 上下文前的截断长度（避免上下文爆掉）
+_TOOL_RESULT_LEN = 12000
 
 
 class AgentLoop:
@@ -35,17 +40,19 @@ class AgentLoop:
         _tier: 模型档位（pro / fast / vlm）。
     """
 
-    def __init__(self, model_router: ModelRouter, executor: ToolExecutor, tier: str = "pro") -> None:
+    def __init__(self, model_router: ModelRouter, executor: ToolExecutor, tier: str = "pro", max_rounds: int = _MAX_ROUNDS) -> None:
         """初始化循环。
 
         参数:
             model_router: 模型路由。
             executor: 工具执行器。
             tier: 模型档位。
+            max_rounds: 单次 run 的最大 ReAct 轮次（防死循环）。
         """
         self._model_router = model_router
         self._executor = executor
         self._tier = tier
+        self._max_rounds = max_rounds
 
     async def run(
         self,
@@ -70,7 +77,7 @@ class AgentLoop:
         # (name, args_json) -> 首次出现的轮次，用于重复调用检测
         seen_calls: dict[tuple[str, str], int] = {}
 
-        while True:
+        while round_index < self._max_rounds:
             round_index += 1
             if on_event:
                 await on_event({"type": "round_start", "index": round_index})
@@ -86,6 +93,10 @@ class AgentLoop:
                 "tool_calls": resp["tool_calls"],
             })
             await self._execute_tool_calls(resp["tool_calls"], conversation, round_index, seen_calls, on_event)
+
+        # 超出最大轮次：中止并把原因回传给用户（作为最终答复）
+        if on_token:
+            await on_token(f"\n\n（已达到最大执行轮次 {self._max_rounds}，任务已中止）")
 
     async def _execute_tool_calls(
         self,
@@ -149,9 +160,12 @@ class AgentLoop:
             if i not in delegate_indices:
                 results[i] = await run_one(tc)
 
-        # 按原顺序追加 tool 结果
+        # 按原顺序追加 tool 结果（超长截断，避免上下文爆掉）
         for i, tc in enumerate(tool_calls):
-            conversation.append({"role": "tool", "tool_call_id": tc["id"], "content": results[i]})
+            content = results[i]
+            if len(content) > _TOOL_RESULT_LEN:
+                content = content[:_TOOL_RESULT_LEN] + "\n…（工具输出过长，已截断）"
+            conversation.append({"role": "tool", "tool_call_id": tc["id"], "content": content})
 
     @staticmethod
     def _parse_args(tc: dict) -> dict:

@@ -31,6 +31,8 @@ export interface LeadAgent {
   soul_md: string
   profile_md: string
   memory_md: string
+  updated_at: string
+  is_builtin: boolean
 }
 
 /** Skill */
@@ -61,8 +63,9 @@ export interface Session {
   id: string
   lead_agent_id: string
   title: string
-  messages: { role: string; content: string }[]
+  messages: { role: string; content: string; tool_calls?: { id: string; function: { name: string; arguments: string } }[]; tool_call_id?: string }[]
   status: string
+  updated_at: string
 }
 
 /** 通用请求封装 */
@@ -120,4 +123,7 @@ export const api = {
   // 系统设置
   getSettings: () => request<Record<string, string>>('GET', '/api/settings'),
   setSetting: (key: string, value: string) => request<{ ok: boolean }>('POST', '/api/settings', { key, value }),
+  // 系统工具
+  getSystemPaths: () => request<{ data_dir: string; agents_dir: string }>('GET', '/api/system/paths'),
+  selectDirectory: () => request<{ path: string }>('POST', '/api/system/select-directory'),
 }

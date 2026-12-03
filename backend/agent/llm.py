@@ -52,6 +52,8 @@ class LLMClient:
         content_parts: list[str] = []
         # index -> 累积的工具调用
         tool_calls: dict[int, dict] = {}
+        # 兜底 index：部分 provider 流式不返回 index，用顺序追加，避免多个调用合并错乱
+        _next_index = 0
 
         async for chunk in stream:
             if not chunk.choices:
@@ -65,8 +67,20 @@ class LLMClient:
                     await on_token(delta.content)
             if delta.tool_calls:
                 for tc in delta.tool_calls:
+                    idx = tc.index
+                    if idx is None:
+                        # 无 index 时：优先按 id 匹配已有调用，否则顺序追加新调用
+                        idx = None
+                        if tc.id:
+                            for k, v in tool_calls.items():
+                                if v["id"] == tc.id:
+                                    idx = k
+                                    break
+                        if idx is None:
+                            idx = _next_index
+                            _next_index += 1
                     entry = tool_calls.setdefault(
-                        tc.index,
+                        idx,
                         {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
                     )
                     if tc.id:

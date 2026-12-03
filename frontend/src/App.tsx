@@ -68,6 +68,27 @@ function Shell({ themeMode, onThemeChange }: { themeMode: ThemeMode; onThemeChan
   const [agentId, setAgentId] = useState('')
   const [sessions, setSessions] = useState<Session[]>([])
   const [sessionId, setSessionId] = useState('')
+  const [builtinAgentId, setBuiltinAgentId] = useState('')
+
+  // 初始化：默认选中内置「默认助手」，有历史则打开最新会话，否则新会话
+  useEffect(() => {
+    api
+      .listLeadAgents()
+      .then((agents) => {
+        const builtin = agents.find((a) => a.is_builtin) || agents[0]
+        if (!builtin) return
+        setBuiltinAgentId(builtin.id)
+        setAgentId(builtin.id)
+        api
+          .listSessions(builtin.id)
+          .then((sessions) => {
+            setSessions(sessions)
+            setSessionId(sessions.length > 0 ? sessions[0].id : '')
+          })
+          .catch(() => setSessions([]))
+      })
+      .catch(() => {})
+  }, [])
 
   const leftWidth = collapsed ? 56 : 232
 
@@ -81,11 +102,23 @@ function Shell({ themeMode, onThemeChange }: { themeMode: ThemeMode; onThemeChan
     }
   }
 
-  const newSession = async () => {
-    if (!agentId) return
-    const s = await api.createSession(agentId)
+  const newSession = () => {
+    // 新会话：不立即创建记录，首次发送消息时才创建（避免空会话入库）
+    setSessionId('')
+  }
+
+  const ensureSession = async (): Promise<string> => {
+    if (sessionId) return sessionId
+    const targetId = agentId || builtinAgentId
+    if (!targetId) return ''
+    const s = await api.createSession(targetId)
     setSessions((prev) => [s, ...prev])
     setSessionId(s.id)
+    return s.id
+  }
+
+  const handleSessionTitle = (sid: string, title: string) => {
+    setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, title } : s)))
   }
 
   const deleteSession = async (id: string) => {
@@ -189,7 +222,13 @@ function Shell({ themeMode, onThemeChange }: { themeMode: ThemeMode; onThemeChan
             <Menu
               mode="inline"
               selectedKeys={[page]}
-              onClick={({ key }) => setPage(key)}
+              onClick={({ key }) => {
+                setPage(key)
+                // 切到历史会话页时重新拉取，以便看到异步生成的会话标题
+                if (key === 'history' && agentId) {
+                  api.listSessions(agentId).then(setSessions).catch(() => setSessions([]))
+                }
+              }}
               items={menuItems}
               style={{ background: 'transparent', borderInlineEnd: 'none' }}
             />
@@ -197,9 +236,17 @@ function Shell({ themeMode, onThemeChange }: { themeMode: ThemeMode; onThemeChan
         </div>
 
         <div style={{ flex: 1, overflow: 'auto' }}>
-          {page === 'chat' && (
-            <ChatPage agentId={agentId} sessionId={sessionId} onAgentChange={handleAgentChange} onNewSession={newSession} />
-          )}
+          {/* ChatPage 始终挂载（display 切换），避免切页丢失执行中的渲染与 WebSocket */}
+          <div style={{ display: page === 'chat' ? 'block' : 'none', height: '100%' }}>
+            <ChatPage
+              agentId={agentId}
+              sessionId={sessionId}
+              onAgentChange={handleAgentChange}
+              onNewSession={newSession}
+              onEnsureSession={ensureSession}
+              onSessionTitle={handleSessionTitle}
+            />
+          </div>
           {page === 'history' && (
             <HistoryPage agentId={agentId} sessions={sessions} onResume={(id) => { setSessionId(id); setPage('chat') }} onDelete={deleteSession} />
           )}

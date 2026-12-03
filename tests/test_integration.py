@@ -34,7 +34,7 @@ async def _run_lead_task(workspace, venv_manager, task, ask_answer="选项A"):
     agent = LeadAgent(name="t", agent_md="你是助手，简洁回答。",
                       workspace=str(workspace), authorized_dirs=[str(workspace)])
 
-    async def confirm(kind, desc, opts):
+    async def confirm(kind, desc, opts, detail=None):
         return "allow_once"
 
     async def persist(path):

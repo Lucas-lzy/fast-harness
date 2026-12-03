@@ -7,12 +7,17 @@ from pathlib import Path
 from backend.tools.base import Tool
 from backend.tools import doc_io
 
+# read 单次返回的最大字符数（超大文件截断，避免内存/上下文暴涨）
+_MAX_READ_CHARS = 50000
+# find 单次返回的最大文件数
+_MAX_FIND_RESULTS = 200
+
 
 class FileTool(Tool):
     """文件操作：读取 / 写入 / 创建 / 查找 / 删除 / 改名。"""
 
     name = "file"
-    description = "文件操作：读取、写入、创建、按文件名通配符查找、删除、改名文件。"
+    description = "文件操作：读取、写入、创建、按文件名通配符查找、删除、改名文件。写入支持 txt/md/pdf/word(docx)/excel(xlsx)/ppt(pptx) 等格式，写任何文件（含文档）都请用本工具，不要用 python 代码写文件。"
     parameters = {
         "type": "object",
         "properties": {
@@ -40,7 +45,10 @@ class FileTool(Tool):
         """执行文件操作（path 为已解析的绝对路径）。"""
         p = Path(path)
         if operation == "read":
-            return doc_io.read_file(str(p))
+            text = doc_io.read_file(str(p))
+            if len(text) > _MAX_READ_CHARS:
+                return text[:_MAX_READ_CHARS] + "\n…（文件过大，已截断）"
+            return text
         if operation == "write":
             doc_io.write_file(str(p), content or "")
             return f"已写入 {p}"
@@ -51,6 +59,8 @@ class FileTool(Tool):
         if operation == "find":
             base = p if p.is_dir() else p.parent
             matches = sorted(str(x) for x in base.rglob(pattern or "*") if x.is_file())
+            if len(matches) > _MAX_FIND_RESULTS:
+                return "\n".join(matches[:_MAX_FIND_RESULTS]) + f"\n…（共 {len(matches)} 个文件，仅显示前 {_MAX_FIND_RESULTS} 个）"
             return "\n".join(matches) if matches else "(无匹配文件)"
         if operation == "delete":
             p.unlink()

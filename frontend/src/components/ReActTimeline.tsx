@@ -54,7 +54,12 @@ export function useTimelineChat() {
     setTurns([])
   }
 
-  return { turns, start, apply, reset }
+  const load = (historyTurns: Turn[]) => {
+    currentRef.current = null
+    setTurns(historyTurns)
+  }
+
+  return { turns, start, apply, reset, load }
 }
 
 function formatDuration(ms: number): string {
@@ -131,6 +136,7 @@ function ToolChip({ action }: { action: TimelineAction }) {
           border: `1px solid ${token.colorBorderSecondary}`,
           background: token.colorBgContainer,
           userSelect: 'none',
+          maxWidth: '100%',
         }}
       >
         {running ? (
@@ -141,7 +147,7 @@ function ToolChip({ action }: { action: TimelineAction }) {
           <CheckCircleFilled style={{ color: statusColor, fontSize: 12 }} />
         )}
         <ThunderboltOutlined style={{ color: token.colorTextTertiary, fontSize: 11 }} />
-        <span>{describeTool(action.name, action.args)}</span>
+        <span style={{ whiteSpace: 'normal', overflowWrap: 'break-word', wordBreak: 'break-word', minWidth: 0 }}>{describeTool(action.name, action.args)}</span>
         {action.duration_ms > 0 && <span style={{ color: token.colorTextTertiary, fontSize: 11 }}>{formatDuration(action.duration_ms)}</span>}
         {action.repeat_previous_round !== undefined && (
           <span style={{ color: COLOR.warn, fontSize: 11 }}>
@@ -154,12 +160,12 @@ function ToolChip({ action }: { action: TimelineAction }) {
       {expanded && (
         <div style={{ marginTop: 4, paddingLeft: 12, borderLeft: `2px solid ${token.colorBorderSecondary}`, fontSize: 12.5 }}>
           {Object.keys(action.args).length > 0 && (
-            <div style={{ color: token.colorTextTertiary, fontFamily: 'Consolas, "Courier New", monospace', fontSize: 12, marginBottom: 4 }}>
+            <div style={{ color: token.colorTextTertiary, fontFamily: 'Consolas, "Courier New", monospace', fontSize: 12, marginBottom: 4, whiteSpace: 'pre-wrap', wordBreak: 'break-all', overflowWrap: 'break-word', minWidth: 0 }}>
               {JSON.stringify(action.args, null, 2)}
             </div>
           )}
           {action.summary && (
-            <div style={{ color: action.is_error ? COLOR.error : token.colorTextSecondary, whiteSpace: 'pre-wrap' }}>
+            <div style={{ color: action.is_error ? COLOR.error : token.colorTextSecondary, whiteSpace: 'pre-wrap', overflowWrap: 'break-word', wordBreak: 'break-word', minWidth: 0 }}>
               <EyeOutlined style={{ marginRight: 4 }} />
               {action.summary}
             </div>
@@ -197,6 +203,10 @@ function RawBlock({ raw }: { raw: string }) {
             padding: '6px 10px',
             maxHeight: 260,
             overflowY: 'auto',
+            overflowX: 'hidden',
+            overflowWrap: 'break-word',
+            wordBreak: 'break-all',
+            minWidth: 0,
             fontFamily: 'Consolas, "Courier New", monospace',
           }}
         >

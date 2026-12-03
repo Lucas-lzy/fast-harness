@@ -85,14 +85,15 @@ class DynamicVenvManager:
         shutil.copytree(self.template_dir, env_dir)
         return env_dir
 
-    def execute(self, code: str) -> str:
+    def execute(self, code: str, timeout: float = 120.0) -> str:
         """在临时 venv 中执行 python 代码，返回 print 输出（stdout）。
 
         参数:
             code: 要执行的 Python 代码。
+            timeout: 执行超时（秒），防止无限循环挂起。
 
         返回:
-            代码 print 的内容；执行失败时返回退出码与错误信息。
+            代码 print 的内容；执行失败时返回退出码与错误信息；超时返回提示。
         """
         env_dir = self._clone()
         try:
@@ -104,14 +105,17 @@ class DynamicVenvManager:
                     f.write(code)
                 # 强制子进程输出 UTF-8，并以 UTF-8 + 容错解码，避免 GBK 解码错误
                 env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
-                proc = subprocess.run(
-                    [str(python), script_path],
-                    capture_output=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    env=env,
-                    timeout=None,  # 需求：不设置超时
-                )
+                try:
+                    proc = subprocess.run(
+                        [str(python), script_path],
+                        capture_output=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        env=env,
+                        timeout=timeout,
+                    )
+                except subprocess.TimeoutExpired:
+                    return f"Python 代码执行超时（>{timeout:.0f}s），已终止"
                 if proc.returncode == 0:
                     return proc.stdout
                 return f"[退出码 {proc.returncode}]\n{proc.stderr or proc.stdout}"

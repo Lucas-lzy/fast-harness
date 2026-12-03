@@ -128,3 +128,89 @@ export function applyEvent(t: Timeline, e: TimelineEvent): void {
       break
   }
 }
+
+/** 历史会话的一条消息（宽松类型，兼容存库的完整对话） */
+interface HistoryMessage {
+  role: string
+  content?: string
+  tool_calls?: { id: string; function: { name: string; arguments: string } }[]
+  tool_call_id?: string
+}
+
+/** 历史会话的一轮（用户输入 + 时间线），与实时 Turn 结构一致 */
+export interface HistoryTurn {
+  user: string
+  timeline: Timeline
+}
+
+/** 解析工具调用参数，兼容二次包裹（与后端 agent_loop._parse_args 对齐）。 */
+function parseArgs(raw: string): Record<string, unknown> {
+  let args: Record<string, unknown> = {}
+  try {
+    args = JSON.parse(raw || '{}')
+  } catch {
+    return {}
+  }
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return {}
+  const keys = Object.keys(args)
+  if (keys.length === 1) {
+    const key = keys[0]
+    if (key === 'arguments' || key === 'args') {
+      const val = args[key]
+      if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
+        return val as Record<string, unknown>
+      }
+      if (typeof val === 'string') {
+        try {
+          const parsed = JSON.parse(val)
+          if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+            return parsed as Record<string, unknown>
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+  return args
+}
+
+/** 从存库的完整对话（含工具轨迹）重建历史时间线。 */
+export function messagesToTurns(messages: HistoryMessage[]): HistoryTurn[] {
+  const turns: HistoryTurn[] = []
+  let current: HistoryTurn | null = null
+  const actionMap = new Map<string, TimelineAction>()
+
+  for (const m of messages) {
+    if (m.role === 'user') {
+      current = { user: m.content || '', timeline: { rounds: [], done: true, error: '' } }
+      turns.push(current)
+    } else if (m.role === 'assistant' && current) {
+      const round: TimelineRound = { index: current.timeline.rounds.length + 1, thought: m.content || '', actions: [] }
+      for (const tc of m.tool_calls || []) {
+        const args = parseArgs(tc.function?.arguments || '{}')
+        const action: TimelineAction = {
+          id: tc.id || '',
+          name: tc.function?.name || '',
+          args,
+          status: 'done',
+          summary: '',
+          raw: '',
+          is_error: false,
+          duration_ms: 0,
+          children: [],
+        }
+        round.actions.push(action)
+        actionMap.set(action.id, action)
+      }
+      current.timeline.rounds.push(round)
+    } else if (m.role === 'tool') {
+      const action = actionMap.get(m.tool_call_id || '')
+      if (action) {
+        action.summary = m.content || ''
+        action.raw = m.content || ''
+      }
+    }
+  }
+  return turns
+}

@@ -42,6 +42,9 @@ def update_agent(agent_id: str, agent: LeadAgent) -> LeadAgent:
 
 @router.delete("/{agent_id}")
 def delete_agent(agent_id: str) -> dict:
-    """删除 lead agent。"""
-    LeadAgentService().delete(agent_id)
+    """删除 lead agent；内置 agent 拒绝删除。"""
+    try:
+        LeadAgentService().delete(agent_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return {"ok": True}

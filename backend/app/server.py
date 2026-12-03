@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from backend.app.routes import lead_agents, mcp_servers, model_groups, sessions, settings, skills
+from backend.app.routes import lead_agents, mcp_servers, model_groups, sessions, settings, skills, system
 from backend.app.ws import router as ws_router
 from backend.app.ws_skill import router as ws_skill_router
 
@@ -36,6 +36,7 @@ app.include_router(sessions.router)
 app.include_router(skills.router)
 app.include_router(mcp_servers.router)
 app.include_router(settings.router)
+app.include_router(system.router)
 app.include_router(ws_router)
 app.include_router(ws_skill_router)
 

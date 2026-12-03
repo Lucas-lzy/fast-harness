@@ -84,7 +84,11 @@ class BrowserTool(Tool):
 
         if operation == "scroll":
             pixels = kwargs.get("pixels", 500)
-            await page.evaluate(f"window.scrollBy(0, {pixels})")
+            try:
+                pixels = float(pixels)
+            except (TypeError, ValueError):
+                pixels = 500.0
+            await page.evaluate("(p) => window.scrollBy(0, p)", pixels)
             return f"已滚动 {pixels}px"
 
         if operation == "wait":

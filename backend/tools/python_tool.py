@@ -21,14 +21,16 @@ class PythonTool(Tool):
         "required": ["code"],
     }
 
-    def __init__(self, venv_manager: DynamicVenvManager) -> None:
+    def __init__(self, venv_manager: DynamicVenvManager, timeout: float = 120.0) -> None:
         """初始化工具。
 
         参数:
             venv_manager: 动态 venv 管理器。
+            timeout: 执行超时（秒）。
         """
         self._venv_manager = venv_manager
+        self._timeout = timeout
 
     async def execute(self, code: str) -> str:
         """执行代码（阻塞的 venv 克隆/子进程放到线程池）。"""
-        return await asyncio.to_thread(self._venv_manager.execute, code)
+        return await asyncio.to_thread(self._venv_manager.execute, code, self._timeout)

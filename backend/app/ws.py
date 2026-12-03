@@ -14,11 +14,13 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from backend.agent.agent_loop import AgentLoop
 from backend.agent.ask_tool import AskTool
+from backend.agent.llm import LLMClient
 from backend.agent.context import ContextAssembler
 from backend.agent.delegator import DelegateTool
 from backend.agent.events import EventSink
 from backend.agent.memory_analyzer import MemoryAnalyzer
 from backend.agent.model_router import ModelRouter
+from backend.agent.profile_analyzer import ProfileAnalyzer
 from backend.agent.sub_agent import SubAgentFactory
 from backend.agent.tool_executor import ToolExecutor
 from backend.agent.update_memory_tool import UpdateMemoryTool
@@ -52,24 +54,92 @@ async def ws_chat(websocket: WebSocket) -> None:
     session_service = SessionService()
     model_router = ModelRouter(ModelGroupService())
     memory_analyzer = MemoryAnalyzer(model_router, lead_service)
+    profile_analyzer = ProfileAnalyzer(model_router, lead_service)
     semaphore = asyncio.Semaphore(_SUB_AGENT_LIMIT)
+
+    async def gen_session_title(session_id: str, user_message: str) -> None:
+        """首次对话结束后，用 fast 模型生成简洁的会话标题（失败静默）。"""
+        try:
+            base_url, api_key, model = model_router.resolve("fast")
+            llm = LLMClient(base_url, api_key)
+            messages = [
+                {"role": "system", "content": "你是会话标题生成器。根据用户的第一条请求，生成一个简洁的会话标题（不超过 20 个字）。只输出标题文本，不要输出其他内容。"},
+                {"role": "user", "content": user_message},
+            ]
+            resp = await llm.chat(model, messages)
+            title = resp["content"].strip().strip('"').strip("'")[:30]
+            if title:
+                session_service.set_title(session_id, title)
+                # 实时通知前端更新标题（顶部栏与会话列表）
+                await sink.send({"type": "session_title", "session_id": session_id, "title": title})
+        except Exception:  # noqa: BLE001 - 标题生成失败静默
+            pass
 
     # 完整对话（含工具轨迹），即短期记忆，发给 LLM
     conversation: list[dict] = []
     # 待确认/待反问的 future
     pending: dict[str, asyncio.Future] = {}
     pending_ask: dict[str, asyncio.Future] = {}
+    # 会话级权限状态（跨轮持久）
+    auto_authorize = False  # 自动授权开关：开启后所有确认默认通过
+    session_allowed: set[tuple[str, str]] = set()  # 本会话已允许的高风险 (tool, operation)
+    session_dirs: set[str] = set()  # 本会话临时授权的目录
     # 用户消息队列
     user_queue: asyncio.Queue = asyncio.Queue()
 
-    async def confirm(kind: str, description: str, options: list[str]) -> str:
-        """确认回调：发 confirm_request，挂起等待 confirm_response。"""
+    async def gen_confirm_text(action_desc: str) -> tuple[str, str]:
+        """用 fast 模型为高风险动作生成友好的标题与目的描述。"""
+        try:
+            base_url, api_key, model = model_router.resolve("fast")
+            llm = LLMClient(base_url, api_key)
+            recent_user = ""
+            for m in reversed(conversation):
+                if m.get("role") == "user":
+                    recent_user = m["content"]
+                    break
+            messages = [
+                {
+                    "role": "system",
+                    "content": (
+                        "你是确认弹窗文案生成器。根据用户最近的请求和即将执行的动作，生成一个简洁的确认标题"
+                        "（如「执行 Python 代码」）和一句说明目的的描述（说明这次动作为了完成什么）。"
+                        "只输出 JSON：{\"title\": \"...\", \"description\": \"...\"}。不要输出 JSON 以外的内容。"
+                    ),
+                },
+                {"role": "user", "content": f"用户请求：{recent_user}\n即将执行的动作：{action_desc}"},
+            ]
+            resp = await llm.chat(model, messages)
+            text = resp["content"].strip()
+            text = text.strip("```").strip()
+            import json as _json
+            import re as _re
+            m = _re.search(r"\{.*\}", text, _re.DOTALL)
+            data = _json.loads(m.group(0)) if m else {}
+            title = data.get("title") if isinstance(data, dict) else ""
+            desc = data.get("description") if isinstance(data, dict) else ""
+            return (title or "高风险操作确认"), (desc or action_desc)
+        except Exception:  # noqa: BLE001 - 生成失败回退默认文案
+            return "高风险操作确认", action_desc
+
+    async def confirm(kind: str, description: str, options: list[str], detail: dict | None = None) -> str:
+        """确认回调：发 confirm_request，挂起等待 confirm_response；自动授权时直接允许。"""
+        if auto_authorize:
+            # 路径越界时自动授权按「永久允许」处理：把所在目录加入授权目录并持久化，
+            # 避免后续每次访问同一目录都重复触发越界确认
+            if kind == "path_outside" and "allow_permanent" in options:
+                return "allow_permanent"
+            return "allow_once"
+        title = "路径越界确认" if kind == "path_outside" else "高风险操作确认"
+        desc = description
+        if kind == "high_risk":
+            title, desc = await gen_confirm_text(description)
         cid = uuid4().hex
         fut = asyncio.get_running_loop().create_future()
         pending[cid] = fut
         await websocket.send_json({
             "type": "confirm_request", "id": cid, "kind": kind,
-            "description": description, "options": options,
+            "title": title, "description": desc, "options": options,
+            "detail": detail or {},
         })
         try:
             return await fut
@@ -120,7 +190,10 @@ async def ws_chat(websocket: WebSocket) -> None:
             registry.add(DelegateTool(factory, agent.workspace, agent.authorized_dirs, semaphore))
             registry.add(AskTool(ask))
             registry.add(UpdateMemoryTool(lead_service, agent.id))
-            executor = ToolExecutor(registry, agent.workspace, agent.authorized_dirs, confirm, persist_dir)
+            executor = ToolExecutor(
+                registry, agent.workspace, agent.authorized_dirs, confirm, persist_dir,
+                session_allowed=session_allowed, session_dirs=session_dirs,
+            )
             loop = AgentLoop(model_router, executor, "pro")
             skills = skill_service.list_for_lead(agent.id)
             lead_system = ContextAssembler.build_lead_system(
@@ -149,12 +222,15 @@ async def ws_chat(websocket: WebSocket) -> None:
                 # 会话落盘
                 if current_session_id:
                     session = session_service.get(current_session_id)
-                    title = None
-                    if session is not None and (not session.title or session.title == "新会话"):
-                        title = content[:20]
+                    first_time = session is not None and (not session.title or session.title == "新会话")
+                    title = content[:20] if first_time else None
                     session_service.save_messages(current_session_id, conversation, title=title)
-                # 后台异步记忆分析（不阻塞主循环）
+                    # 首次对话结束后，用模型生成标题（异步覆盖临时标题）
+                    if first_time:
+                        asyncio.create_task(gen_session_title(current_session_id, content))
+                # 后台异步记忆 + 画像分析（不阻塞主循环）
                 asyncio.create_task(memory_analyzer.analyze_and_update(agent.id, content, final))
+                asyncio.create_task(profile_analyzer.analyze_and_update(agent.id, content, final))
                 await websocket.send_json({"type": "done"})
             except Exception as exc:  # noqa: BLE001 - 回传错误给前端
                 await websocket.send_json({"type": "error", "message": str(exc)})
@@ -172,6 +248,9 @@ async def ws_chat(websocket: WebSocket) -> None:
                 fut = pending_ask.get(msg.get("id"))
                 if fut is not None and not fut.done():
                     fut.set_result(msg.get("answer", ""))
+            elif mtype == "auto_authorize":
+                nonlocal auto_authorize
+                auto_authorize = bool(msg.get("value", False))
             elif mtype == "user_message":
                 await user_queue.put(msg)
 

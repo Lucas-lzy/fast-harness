@@ -37,7 +37,7 @@ def test_executor_path_outside_confirm_and_folder_level(tmp_path, venv_manager):
     outside = Path(mkdtemp())  # 独立目录，在 tmp_path（授权目录）之外
     calls = []
 
-    async def confirm(kind, desc, opts):
+    async def confirm(kind, desc, opts, detail=None):
         calls.append(kind)
         return "allow_permanent"
 
@@ -57,7 +57,7 @@ def test_executor_path_outside_confirm_and_folder_level(tmp_path, venv_manager):
 def test_executor_high_risk_and_danger(tmp_path, venv_manager):
     calls = []
 
-    async def confirm(kind, desc, opts):
+    async def confirm(kind, desc, opts, detail=None):
         calls.append(kind)
         return "deny"
 

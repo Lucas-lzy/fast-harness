@@ -22,16 +22,18 @@ class CliTool(Tool):
         "required": ["command"],
     }
 
-    def __init__(self, cwd: str) -> None:
+    def __init__(self, cwd: str, timeout: float = 120.0) -> None:
         """初始化工具。
 
         参数:
             cwd: 命令执行的工作目录（lead agent 工作空间）。
+            timeout: 命令执行超时（秒），防止无限挂起。
         """
         self._cwd = cwd
+        self._timeout = timeout
 
     async def execute(self, command: str, shell: str = "cmd") -> str:
-        """执行命令，返回 stdout（失败时附 stderr）。"""
+        """执行命令，返回 stdout（失败时附 stderr；超时终止）。"""
         if shell == "powershell":
             cmd = ["powershell", "-NoProfile", "-Command", command]
         else:
@@ -42,7 +44,12 @@ class CliTool(Tool):
             stderr=asyncio.subprocess.PIPE,
             cwd=str(self._cwd),
         )
-        out, err = await proc.communicate()
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=self._timeout)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.communicate()
+            return f"命令执行超时（>{self._timeout:.0f}s），已终止"
         out_text = (out or b"").decode("utf-8", errors="replace")
         err_text = (err or b"").decode("utf-8", errors="replace")
         if proc.returncode == 0:
