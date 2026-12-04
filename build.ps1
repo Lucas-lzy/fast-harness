@@ -1,4 +1,4 @@
-# build.ps1 —— fast-harness 打包脚本
+﻿# build.ps1 —— fast-harness 打包脚本
 # 前端构建 → PyInstaller onedir → Inno Setup 安装包
 # 用法：powershell -ExecutionPolicy Bypass -File build.ps1
 $ErrorActionPreference = "Stop"

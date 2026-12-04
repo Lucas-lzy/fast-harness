@@ -1,4 +1,4 @@
-; installer.iss —— fast-harness 安装程序脚本（Inno Setup 6）
+﻿; installer.iss —— fast-harness 安装程序脚本（Inno Setup 6）
 ; 用法：ISCC.exe installer.iss   （需先运行 build.ps1 产出 dist\fast-harness）
 ; 产物：dist\fast-harness-setup.exe
 
