@@ -3,7 +3,9 @@
 ; 产物：dist\fast-harness-setup.exe
 
 #define MyAppName "fast-harness"
-#define MyAppVersion "0.1.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "0.1.0"
+#endif
 #define MyAppPublisher "zhongyao"
 #define MyAppExeName "fast-harness.exe"
 
@@ -14,6 +16,9 @@ AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\{#MyAppName}
 DisableProgramGroupPage=yes
+SetupIconFile=fast-harness.ico
+CloseApplications=yes
+CloseApplicationsFilter=fast-harness.exe
 OutputDir=dist
 OutputBaseFilename=fast-harness-setup
 Compression=lzma2

@@ -43,6 +43,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name='fast-harness',
+    icon='fast-harness.ico',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

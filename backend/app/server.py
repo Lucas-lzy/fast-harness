@@ -15,9 +15,9 @@ from fastapi.staticfiles import StaticFiles
 from backend.app.routes import lead_agents, mcp_servers, model_groups, sessions, settings, skills, system
 from backend.app.ws import router as ws_router
 from backend.app.ws_skill import router as ws_skill_router
+from backend.app.version import __version__ as APP_VERSION
 
-# 应用版本号，用于健康探针展示
-APP_VERSION = "0.1.0"
+# 应用版本号（单一来源 backend/app/version.py），用于健康探针展示
 
 # 创建 FastAPI 应用实例
 app = FastAPI(title="fast-harness", version=APP_VERSION)

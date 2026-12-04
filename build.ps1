@@ -6,6 +6,10 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $Root
 
+# 读取应用版本号（单一来源 backend/app/version.py），注入安装包 AppVersion
+$Version = (Select-String -Path "backend\app\version.py" -Pattern '__version__\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+Write-Host "      应用版本：$Version" -ForegroundColor DarkGray
+
 # ---------- 1. 构建前端 ----------
 Write-Host "[1/4] 构建前端 ..." -ForegroundColor Cyan
 Push-Location frontend
@@ -51,7 +55,7 @@ foreach ($c in $candidates) {
 if (-not $ISCC) {
     throw "未找到 Inno Setup 的 ISCC.exe，请先安装（winget install JRSoftware.InnoSetup）"
 }
-& $ISCC installer.iss
+& $ISCC /DMyAppVersion="$Version" installer.iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup 编译失败" }
 
 Write-Host ""
