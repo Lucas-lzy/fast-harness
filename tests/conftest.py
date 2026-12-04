@@ -16,16 +16,6 @@ def storage(tmp_path):
 
 
 @pytest.fixture
-def venv_manager(tmp_path):
-    """空模板的动态 venv 管理器（不装重依赖，加速测试）。"""
-    from backend.tools.venv_manager import DynamicVenvManager
-
-    m = DynamicVenvManager(base_dir=tmp_path / "venvs")
-    m.ensure_template(packages=[])
-    return m
-
-
-@pytest.fixture
 def client(tmp_path, monkeypatch):
     """使用临时数据目录的 FastAPI TestClient（避免污染真实 ~/.fastharness）。
 

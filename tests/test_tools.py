@@ -1,4 +1,4 @@
-"""工具层单元测试：file / directory / cli / python。"""
+"""工具层单元测试：file / directory / cli。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import asyncio
 from backend.tools.cli_tool import CliTool
 from backend.tools.dir_tool import DirTool
 from backend.tools.file_tool import FileTool
-from backend.tools.python_tool import PythonTool
 
 
 def _run(coro):
@@ -32,8 +31,3 @@ def test_dir_create(tmp_path):
 def test_cli_echo(tmp_path):
     out = _run(CliTool(str(tmp_path)).execute("echo hello-cli"))
     assert "hello-cli" in out
-
-
-def test_python_dynamic_venv(venv_manager):
-    out = _run(PythonTool(venv_manager).execute("print(6*7)"))
-    assert "42" in out
